@@ -34,8 +34,11 @@ final class SidebarFocusGuard {
 
     /// 永远不该持有键盘焦点的控件:侧边栏列,以及滚动条(重命名输入框等
     /// 临时控件收起后,AppKit 会把 first responder 交给相邻 scroller)
+    /// 文本输入(项目改名输入框的 field editor 等)是用户主动要的焦点,放行:
+    /// 否则一拿到焦点就被弹回终端,失焦即提交,改名框刚出现就收起
     private static func shouldBounce(_ view: NSView) -> Bool {
-        view is NSScroller || isInSidebarColumn(view)
+        if view is NSText || view is NSTextField { return false }
+        return view is NSScroller || isInSidebarColumn(view)
     }
 
     /// view 是否位于最外层 NSSplitView(NavigationSplitView 的分栏容器)的第一列。
