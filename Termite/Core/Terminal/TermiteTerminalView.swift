@@ -2,9 +2,11 @@ import AppKit
 import SwiftTerm
 import SwiftUI
 
-/// SwiftTerm 会在像素 frame 变化时立即把新列行数转发给本地 PTY。TUI 固定网格期间
-/// 用代理截住这条回调，但把输入、标题、滚动和剪贴板行为原样交还给终端视图。
-private final class SharedGridTerminalDelegate: TerminalViewDelegate {
+/// 终端视图的常驻代理,其余回调原样交还给视图本身:
+/// - TUI 固定网格期间截住 sizeChanged(SwiftTerm 会在像素 frame 变化时立即把新列行数转发给 PTY)
+/// - 接管链接点击:LocalProcessTerminalView 没实现 requestOpenLink,协议默认实现对
+///   裸路径做 URL(string:) 再 open,没有 scheme → LaunchServices 报 -50「应用无法打开」
+private final class TermiteTerminalDelegateProxy: TerminalViewDelegate {
     weak var owner: TermiteTerminalView?
 
     init(owner: TermiteTerminalView) {
@@ -12,7 +14,16 @@ private final class SharedGridTerminalDelegate: TerminalViewDelegate {
     }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-        owner?.pinSharedGridAfterLayout()
+        guard let owner else { return }
+        if owner.usesSharedTUIRenderGrid {
+            owner.pinSharedGridAfterLayout()
+        } else {
+            owner.sizeChanged(source: source, newCols: newCols, newRows: newRows)
+        }
+    }
+
+    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        owner?.openTerminalLink(link)
     }
 
     func setTerminalTitle(source: TerminalView, title: String) {
@@ -129,7 +140,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
     private var sharedTUIGrid: (cols: Int, rows: Int)?
     private var naturalGrid = (cols: 80, rows: 24)
     private var naturalFont: NSFont?
-    private lazy var sharedGridDelegate = SharedGridTerminalDelegate(owner: self)
+    private lazy var delegateProxy = TermiteTerminalDelegateProxy(owner: self)
 
     var usesSharedTUIRenderGrid: Bool { sharedTUIGrid != nil }
 
@@ -144,7 +155,6 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         if sharedTUIGrid == nil, grid != nil {
             naturalGrid = (terminal.cols, terminal.rows)
             naturalFont = font
-            terminalDelegate = sharedGridDelegate
         }
         sharedTUIGrid = grid.map { (cols: $0.0, rows: $0.1) }
         if sharedTUIGrid != nil {
@@ -152,7 +162,6 @@ final class TermiteTerminalView: LocalProcessTerminalView {
             return
         }
 
-        terminalDelegate = self
         if let naturalFont,
            font.fontName != naturalFont.fontName || abs(font.pointSize - naturalFont.pointSize) > 0.01 {
             font = naturalFont
@@ -215,6 +224,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        terminalDelegate = delegateProxy
         registerForDraggedTypes([.fileURL])
         // SwiftTerm 默认 .overlay:独立 NSScroller 脱离 NSScrollView 后 overlay 滑块
         // 永远不会绘制(显隐动画由 NSScrollView 私有管理),但宽度仍被预留,
@@ -227,6 +237,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        terminalDelegate = delegateProxy
         registerForDraggedTypes([.fileURL])
         scrollerStyle = .legacy
         subdueScroller()
@@ -866,6 +877,27 @@ final class TermiteTerminalView: LocalProcessTerminalView {
     @objc private func termiteOpenFileLink() {
         guard let link = pendingFileLink else { return }
         EditorLauncher.open(path: link.path, line: link.line, column: link.column)
+    }
+
+    /// SwiftTerm 识别出的链接(OSC 8 或隐式匹配):带 scheme 的交给系统;
+    /// file:// 与裸路径(/abs、~/x、./rel,可带 :行:列)解析后走 EditorLauncher,目录交 Finder
+    fileprivate func openTerminalLink(_ link: String) {
+        if let url = URL(string: link), let scheme = url.scheme, scheme != "file", !scheme.isEmpty {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        let raw = URL(string: link).flatMap { $0.scheme == "file" ? $0.path : nil } ?? link
+        let cwd = MainActor.assumeIsolated { session?.workingDirectory }
+        if let match = FileLinkDetector.match(in: raw, column: 0),
+           let path = FileLinkDetector.resolve(match, cwd: cwd) {
+            EditorLauncher.open(path: path, line: match.line, column: match.column)
+            return
+        }
+        var path = (raw as NSString).expandingTildeInPath
+        if !path.hasPrefix("/"), let cwd { path = (cwd as NSString).appendingPathComponent(path) }
+        if FileManager.default.fileExists(atPath: path) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        }
     }
 
     /// 屏幕点 → (终端列, 可视区行)。SwiftTerm 未公开 cellDimension,借 caretFrame 的尺寸(恒等于单元格)

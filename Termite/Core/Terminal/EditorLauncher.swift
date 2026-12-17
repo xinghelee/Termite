@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// 把 file(:line(:col)) 送进编辑器:设置里选了 App 就用它,否则探测常见编辑器,兜底系统默认。
 /// VS Code 系 / Zed 走 URL scheme 直达行号,Xcode 走 xed --line。
@@ -47,7 +48,23 @@ enum EditorLauncher {
         }
     }
 
+    /// 没有行号的图片/PDF/音视频/压缩包/字体交系统默认程序,别塞进代码编辑器。
+    /// 只按白名单类型分流:.plist 不算 text、.ts 会被认成 MPEG 传输流,反向判定会误伤
+    private static let defaultAppTypes: [UTType] = [.image, .audiovisualContent, .pdf, .archive, .font]
+    private static let sourceExtensions: Set<String> = ["ts", "mts", "cts", "tsx"]
+
+    static func prefersDefaultApp(path: String) -> Bool {
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard !ext.isEmpty, !sourceExtensions.contains(ext),
+              let type = UTType(filenameExtension: ext) else { return false }
+        return defaultAppTypes.contains { type.conforms(to: $0) }
+    }
+
     static func open(path: String, line: Int?, column: Int?) {
+        if line == nil, prefersDefaultApp(path: path) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            return
+        }
         guard let app = appURL ?? detectedURL else {
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
             return
