@@ -80,6 +80,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         }
         observeWindowKeyState()
         syncPtyWindowSize()
+        if window != nil { ImagePathPreview.shared.enableMouseMoved(for: self) }
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -233,6 +234,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         subdueScroller()
         addGestureRecognizer(NSMagnificationGestureRecognizer(target: self, action: #selector(handleMagnify(_:))))
         _ = Self.smoothScrollMonitor
+        installImageHoverTracking()
     }
 
     required init?(coder: NSCoder) {
@@ -243,6 +245,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         subdueScroller()
         addGestureRecognizer(NSMagnificationGestureRecognizer(target: self, action: #selector(handleMagnify(_:))))
         _ = Self.smoothScrollMonitor
+        installImageHoverTracking()
     }
 
     /// legacy 滑块跟随 appearance 画成亮灰,深色主题近黑背景下太扎眼,整体压暗融入正文
@@ -928,6 +931,74 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         return true
     }
 
+    // MARK: - 悬停预览图片路径
+
+    /// 追踪区只为让鼠标移动事件流进来(真正处理在 ImagePathPreview 的全局监视器里)
+    /// 和出界时收起预览。macOS 26 上不带 .mouseMoved,改由窗口 acceptsMouseMovedEvents 供给
+    private lazy var imageHoverResponder = ImageHoverTrackingResponder()
+
+    private func installImageHoverTracking() {
+        var options: NSTrackingArea.Options = [.activeAlways, .mouseEnteredAndExited, .inVisibleRect]
+        if #unavailable(macOS 26) { options.insert(.mouseMoved) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: imageHoverResponder, userInfo: nil))
+    }
+
+    /// 窗口坐标处若是一个真实存在的图片文件路径,返回(绝对路径, 视图坐标里该路径所在行的矩形)。
+    /// 先按「整行写满就续到相邻行」拼出软折行的长路径(截图临时路径常常一行放不下),
+    /// 拼错了也只是文件不存在,再退回单行识别
+    func imagePathHit(atWindowPoint windowPoint: NSPoint) -> (path: String, anchor: NSRect)? {
+        let cell = caretFrame.size
+        guard cell.width > 0, cell.height > 0 else { return nil }
+        let point = convert(windowPoint, from: nil)
+        guard bounds.contains(point) else { return nil }
+        let col = Int(point.x / cell.width)
+        let row = Int((frame.height - point.y) / cell.height)
+        let terminal = getTerminal()
+        let cols = terminal.cols
+        guard col >= 0, col < cols, row >= 0, row < terminal.rows,
+              let line = terminal.getLine(row: row) else { return nil }
+        let cwd = MainActor.assumeIsolated { session?.workingDirectory }
+
+        func isFull(_ r: Int) -> Bool {
+            guard let l = terminal.getLine(row: r) else { return false }
+            return l.translateToString(trimRight: true).count >= cols
+        }
+        func find(in text: String, column: Int) -> (String, Range<Int>)? {
+            guard let match = FileLinkDetector.match(in: text, column: column),
+                  ImagePathPreview.isImagePath(match.path),
+                  let path = FileLinkDetector.resolve(match, cwd: cwd) else { return nil }
+            return (path, match.columns)
+        }
+
+        var first = row
+        while first > 0, first > row - 8, isFull(first - 1) { first -= 1 }
+        var last = row
+        while last < terminal.rows - 1, last < row + 8, isFull(last) { last += 1 }
+        var found: (String, Range<Int>)?
+        var offset = 0
+        if first != row || last != row {
+            var joined = ""
+            for r in first...last {
+                joined += terminal.getLine(row: r)?.translateToString(trimRight: r == last) ?? ""
+            }
+            offset = (row - first) * cols
+            found = find(in: joined, column: offset + col)
+        }
+        if found == nil {
+            offset = 0
+            found = find(in: line.translateToString(trimRight: true), column: col)
+        }
+        guard let (path, columns) = found else { return nil }
+        // 锚点取路径落在当前行的那一段
+        let startCol = max(columns.lowerBound - offset, 0)
+        let endCol = min(columns.upperBound - offset, cols)
+        let anchor = NSRect(x: CGFloat(startCol) * cell.width,
+                            y: frame.height - CGFloat(row + 1) * cell.height,
+                            width: CGFloat(max(endCol - startCol, 1)) * cell.width,
+                            height: cell.height)
+        return (path, anchor)
+    }
+
     // MARK: - IME 组词期间隐藏光标
 
     /// 中文等输入法组词时,SwiftTerm 在光标处叠加拼音预览浮层,但光标仍留在原地:
@@ -1125,5 +1196,14 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         }
         let header = lines.count > 1 ? String(localized: "共 \(lines.count) 行:\n\n") : ""
         return String((header + shown).prefix(1200))
+    }
+}
+
+/// 悬停预览追踪区的 owner:移动事件由全局监视器处理,这里只负责出界收起
+private final class ImageHoverTrackingResponder: NSResponder {
+    override func mouseMoved(with event: NSEvent) {}
+    override func mouseEntered(with event: NSEvent) {}
+    override func mouseExited(with event: NSEvent) {
+        MainActor.assumeIsolated { ImagePathPreview.shared.hide() }
     }
 }
