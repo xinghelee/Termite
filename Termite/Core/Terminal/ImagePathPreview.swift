@@ -17,6 +17,29 @@ final class ImagePathPreview {
         imageExtensions.contains((path as NSString).pathExtension.lowercased())
     }
 
+    /// 悬停是无点击触发、路径来自不可信的终端输出:网络挂载点上的 stat 可能卡住主线程,一律不碰。
+    /// 判定在「拼 cwd + 规整 ../ 与重复斜杠」之后的绝对路径上做、不区分大小写,
+    /// 且只做字符串运算,不会碰到网络挂载点
+    static func isOnNetworkMount(_ path: String, cwd: String?) -> Bool {
+        var absolute = (path as NSString).expandingTildeInPath
+        if !absolute.hasPrefix("/") {
+            guard let cwd else { return false }
+            absolute = (cwd as NSString).appendingPathComponent(absolute)
+        }
+        // standardizingPath 遇到 /private/var/automount 前缀会查文件系统,先用折叠斜杠后的原串截住
+        let mounts = ["/net", "/network", "/automount", "/var/automount", "/private/var/automount"]
+        func onMount(_ p: String) -> Bool {
+            let lower = p.lowercased()
+            return mounts.contains { lower == $0 || lower.hasPrefix($0 + "/") }
+        }
+        let collapsed = absolute.split(separator: "/", omittingEmptySubsequences: true).joined(separator: "/")
+        if onMount("/" + collapsed) { return true }
+        return onMount((absolute as NSString).standardizingPath)
+    }
+
+    /// 超过此大小的文件不解码
+    nonisolated static let maxFileBytes: Int64 = 64 * 1024 * 1024
+
     private let hoverDelay: TimeInterval = 0.35
     private let maxSize = NSSize(width: 420, height: 300)
 
@@ -118,7 +141,10 @@ final class ImagePathPreview {
 
     nonisolated private static func loadThumbnail(path: String, maxPixels: Int) -> Loaded? {
         let url = URL(fileURLWithPath: path)
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+              attrs[.type] as? FileAttributeType == .typeRegular else { return nil }
+        let bytes = (attrs[.size] as? NSNumber)?.int64Value
+        if let bytes, bytes > maxFileBytes { return nil }
         if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
            CGImageSourceGetCount(source) > 0 {
             let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]

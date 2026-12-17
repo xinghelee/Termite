@@ -966,6 +966,7 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         func find(in text: String, column: Int) -> (String, Range<Int>)? {
             guard let match = FileLinkDetector.match(in: text, column: column),
                   ImagePathPreview.isImagePath(match.path),
+                  !ImagePathPreview.isOnNetworkMount(match.path, cwd: cwd),
                   let path = FileLinkDetector.resolve(match, cwd: cwd) else { return nil }
             return (path, match.columns)
         }
