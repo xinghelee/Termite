@@ -71,7 +71,7 @@ struct DirectoryJumperView: View {
                 .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
         )
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.1), lineWidth: 1))
-        .onAppear { query = ""; selectionIndex = 0 }
+        .onAppear { query = controller.takeSeed(); selectionIndex = 0 }
         .onChange(of: query) { _, _ in selectionIndex = 0 }
     }
 

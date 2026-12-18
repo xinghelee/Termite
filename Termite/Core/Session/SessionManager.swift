@@ -24,6 +24,8 @@ final class SessionManager {
     var pendingCloseTab: PaneTab?
     /// ⌘F:请求在当前会话打开搜索条(UI 消费后自增以触发)
     var searchRequestToken = 0
+    /// 随 searchRequestToken 一起送达的预填查询(⇧⌘K 面板里输入的文字),消费后清空
+    @ObservationIgnored var searchSeedQuery: String?
     /// 右侧命令时间线面板
     var isTimelineVisible = false
     /// 右侧 Git 面板(右侧面板互斥,只留一个)
@@ -73,7 +75,7 @@ final class SessionManager {
     func toggleGitPanel() { togglePanel(.git) }
     func toggleFileBrowser() { togglePanel(.files) }
 
-    /// 本窗口的 ⌘P 命令面板状态
+    /// 本窗口的 ⌘P 命令面板 / ⇧⌘K 快捷功能面板状态
     let palette = CommandPaletteController()
     /// 本窗口的 ⌘O 目录跳转器状态
     let directoryJumper = CommandPaletteController()
@@ -744,8 +746,9 @@ final class SessionManager {
         selectTab(visible[index].id)
     }
 
-    func requestSearch() {
+    func requestSearch(query: String? = nil) {
         guard selected != nil else { return }
+        searchSeedQuery = query
         searchRequestToken += 1
     }
 

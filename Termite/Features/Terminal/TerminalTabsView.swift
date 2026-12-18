@@ -1743,6 +1743,11 @@ struct TerminalPaneView: View {
             guard session.id == sessionManager.selectedID else { return }
             searchModel.terminalView = session.terminalView
             searchModel.activate()
+            if let seed = sessionManager.searchSeedQuery, !seed.isEmpty {
+                sessionManager.searchSeedQuery = nil
+                searchModel.query = seed
+                searchModel.update()
+            }
             isSearchActive = true
         }
     }

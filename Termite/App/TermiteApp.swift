@@ -156,6 +156,11 @@ struct TerminalCommands: Commands {
             }
             .keyboardShortcut("p", modifiers: .command)
 
+            Button("快捷功能…") {
+                SessionManager.shared.palette.toggle(mode: .quick)
+            }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+
             Button("跳转目录…") {
                 SessionManager.shared.directoryJumper.toggle()
             }

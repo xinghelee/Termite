@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// ⌘P 全局命令面板:模糊搜索「终端动作」+「主题切换」,回车执行。
+/// ⇧⌘K 快捷功能模式:空查询时按分组列常用功能;输入文字后首选「带着这段文字去搜」
+/// (终端回滚 / 命令历史 / 目录),其后才是匹配的命令。
 struct CommandPaletteView: View {
     @Environment(SessionManager.self) private var sessionManager
 
@@ -94,6 +96,12 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "history-search", title: String(localized: "搜索命令历史(跨会话)"), subtitle: "⌘⇧H", icon: "clock.arrow.circlepath") {
                 m.historySearch.toggle()
             },
+            PaletteCommand(id: "jump-dir", title: String(localized: "跳转目录"), subtitle: "⌘O", icon: "arrow.turn.down.right", isEnabled: hasSession) {
+                m.directoryJumper.toggle()
+            },
+            PaletteCommand(id: "all-commands", title: String(localized: "所有命令"), subtitle: "⌘P", icon: "command") {
+                m.palette.toggle(mode: .commands)
+            },
             PaletteCommand(id: "daily-report", title: String(localized: "生成今日工作日报"), icon: "doc.text") {
                 m.dailyReportPresented = true
             },
@@ -148,26 +156,75 @@ struct CommandPaletteView: View {
         return list
     }
 
-    private var rows: [PaletteCommand] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
+    private var isQuick: Bool { controller.mode == .quick }
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+
+    /// ⇧⌘K 空查询时的分组(按 id 从命令清单里取,清单是唯一事实来源)
+    private static let quickGroups: [(title: LocalizedStringResource, ids: [String])] = [
+        ("搜索", ["find", "history-search", "jump-dir", "all-commands"]),
+        ("面板", ["file-browser", "git-panel", "timeline", "focus-attention"]),
+        ("标签与分屏", ["new-tab", "split-h", "split-v", "broadcast", "quick-terminal"]),
+        ("工具", ["copy-output", "clear", "ports", "daily-report", "clone-repo", "reveal-cwd"]),
+    ]
+
+    /// 带着输入的文字去各处搜(只在快捷模式出现)
+    private func searchCommands(for text: String) -> [PaletteCommand] {
+        let m = sessionManager
+        let hasSession = m.selected != nil
+        return [
+            PaletteCommand(id: "q.find", title: String(localized: "在终端中查找「\(text)」"), subtitle: "⌘F", icon: "magnifyingglass", isEnabled: hasSession) {
+                m.requestSearch(query: text)
+            },
+            PaletteCommand(id: "q.history", title: String(localized: "在命令历史中搜索「\(text)」"), subtitle: "⌘⇧H", icon: "clock.arrow.circlepath") {
+                m.historySearch.present(seed: text)
+            },
+            PaletteCommand(id: "q.dir", title: String(localized: "跳转到匹配「\(text)」的目录"), subtitle: "⌘O", icon: "arrow.turn.down.right", isEnabled: hasSession) {
+                m.directoryJumper.present(seed: text)
+            },
+        ]
+    }
+
+    /// 分段后的结果;标题为 nil 的段不画段头
+    private var sections: [(title: String?, commands: [PaletteCommand])] {
+        let all = commands
+        let trimmed = trimmedQuery
         if trimmed.isEmpty {
-            return Array(commands.prefix(9))
+            if isQuick {
+                let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                return Self.quickGroups.map { group in
+                    (String(localized: group.title), group.ids.compactMap { byID[$0] })
+                }
+            }
+            return [(nil, Array(all.prefix(9)))]
         }
-        let scored: [(PaletteCommand, Int)] = commands.compactMap { c in
+        let scored: [(PaletteCommand, Int)] = all.compactMap { c in
             guard let s = FuzzyMatcher.bestScore(query: trimmed, fields: [c.title, c.subtitle]) else { return nil }
             return (c, s)
         }
-        return scored.sorted { $0.1 > $1.1 }.prefix(12).map(\.0)
+        let matched = scored.sorted { $0.1 > $1.1 }.prefix(12).map(\.0)
+        if isQuick {
+            var result: [(title: String?, commands: [PaletteCommand])] = [
+                (String(localized: "搜索"), searchCommands(for: trimmed)),
+            ]
+            if !matched.isEmpty { result.append((String(localized: "命令"), matched)) }
+            return result
+        }
+        return [(nil, matched)]
     }
+
+    private var rows: [PaletteCommand] { sections.flatMap(\.commands) }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "command")
+                Image(systemName: isQuick ? "bolt" : "command")
                     .foregroundStyle(.secondary)
                 PaletteTextField(
                     text: $query,
-                    placeholder: String(localized: "搜索命令或主题…"),
+                    placeholder: isQuick
+                        ? String(localized: "输入关键词:查找终端内容、命令历史、目录,或搜索功能…")
+                        : String(localized: "搜索命令或主题…"),
                     onMoveUp: { selectionIndex = max(selectionIndex - 1, 0) },
                     onMoveDown: { selectionIndex = min(selectionIndex + 1, max(rows.count - 1, 0)) },
                     onSubmit: { activate() },
@@ -181,17 +238,30 @@ struct CommandPaletteView: View {
                 Divider()
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, command in
-                                rowView(command, isSelected: index == selectionIndex)
-                                    .id(index)
-                                    .onHover { if $0 { selectionIndex = index } }
-                                    .onTapGesture { selectionIndex = index; activate() }
+                        VStack(alignment: .leading, spacing: 0) {
+                            let groups = sections
+                            ForEach(Array(groups.enumerated()), id: \.offset) { groupIndex, group in
+                                if let title = group.title {
+                                    Text(title)
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.horizontal, 12)
+                                        .padding(.top, groupIndex == 0 ? 4 : 10)
+                                        .padding(.bottom, 2)
+                                }
+                                let offset = groups[..<groupIndex].reduce(0) { $0 + $1.commands.count }
+                                ForEach(Array(group.commands.enumerated()), id: \.element.id) { i, command in
+                                    let index = offset + i
+                                    rowView(command, isSelected: index == selectionIndex)
+                                        .id(index)
+                                        .onHover { if $0 { selectionIndex = index } }
+                                        .onTapGesture { selectionIndex = index; activate() }
+                                }
                             }
                         }
                         .padding(6)
                     }
-                    .frame(maxHeight: 360)
+                    .frame(maxHeight: isQuick ? 460 : 360)
                     .onChange(of: selectionIndex) { _, i in
                         withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(i, anchor: .center) }
                     }
@@ -207,6 +277,8 @@ struct CommandPaletteView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.1), lineWidth: 1))
         .onAppear { query = ""; selectionIndex = 0 }
         .onChange(of: query) { _, _ in selectionIndex = 0 }
+        // 面板开着时在 ⌘P / ⇧⌘K 间切换:视图不重建,手动清场
+        .onChange(of: controller.mode) { _, _ in query = ""; selectionIndex = 0 }
     }
 
     @ViewBuilder

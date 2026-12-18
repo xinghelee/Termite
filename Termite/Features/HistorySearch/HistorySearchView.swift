@@ -61,9 +61,9 @@ struct HistorySearchView: View {
         )
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.1), lineWidth: 1))
         .onAppear {
-            query = ""
+            query = controller.takeSeed()
             selectionIndex = 0
-            rows = CommandHistoryStore.shared.search("")
+            rows = CommandHistoryStore.shared.search(query)
         }
         .onChange(of: query) { _, newValue in
             selectionIndex = 0
