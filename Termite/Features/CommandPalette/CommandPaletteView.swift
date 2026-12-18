@@ -139,7 +139,8 @@ struct CommandPaletteView: View {
                 subtitle: (project.path as NSString).abbreviatingWithTildeInPath,
                 icon: "folder"
             ) {
-                m.openProject(path: project.path)
+                // 项目可能在别的工作区(当前标签栏把它藏起来)或开在别的窗口:与侧边栏重复添加同一套定位
+                SidebarActions.reveal(existingProject: project.path, from: m)
             })
         }
         // 主题切换命令
@@ -204,10 +205,10 @@ struct CommandPaletteView: View {
         }
         let matched = scored.sorted { $0.1 > $1.1 }.prefix(12).map(\.0)
         if isQuick {
-            var result: [(title: String?, commands: [PaletteCommand])] = [
-                (String(localized: "搜索"), searchCommands(for: trimmed)),
-            ]
+            // 有命中(如项目名)时它才是用户要去的地方,排在前面;「带着文字去搜」作兜底
+            var result: [(title: String?, commands: [PaletteCommand])] = []
             if !matched.isEmpty { result.append((String(localized: "命令"), matched)) }
+            result.append((String(localized: "搜索"), searchCommands(for: trimmed)))
             return result
         }
         return [(nil, matched)]
