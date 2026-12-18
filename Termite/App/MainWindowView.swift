@@ -83,6 +83,18 @@ struct MainWindowView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
 
+            if manager.outputSearch.isPresented {
+                Color.black.opacity(0.28)
+                    .contentShape(Rectangle())
+                    .onTapGesture { manager.outputSearch.dismiss() }
+                VStack {
+                    OutputSearchView()
+                        .padding(.top, 90)
+                    Spacer()
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+
             if manager.historySearch.isPresented {
                 Color.black.opacity(0.28)
                     .contentShape(Rectangle())
@@ -96,6 +108,14 @@ struct MainWindowView: View {
             }
         }
         .environment(manager)
+        .sheet(item: Binding(
+            get: { manager.outputSnapshot },
+            set: { manager.outputSnapshot = $0 }
+        )) { snapshot in
+            OutputSnapshotView(snapshot: snapshot) {
+                manager.outputSnapshot = nil
+            }
+        }
         .sheet(isPresented: Binding(
             get: { manager.dailyReportPresented },
             set: { manager.dailyReportPresented = $0 }

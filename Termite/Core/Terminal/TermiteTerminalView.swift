@@ -943,6 +943,47 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: imageHoverResponder, userInfo: nil))
     }
 
+    /// 本机服务链接:localhost / 127.0.0.1 / 0.0.0.0 / [::1],可带端口与路径
+    private static let localURLPattern = try! NSRegularExpression(
+        pattern: #"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{1,5})?(?:/[^\s'"<>()\[\]{}]*)?"#,
+        options: [.caseInsensitive]
+    )
+
+    /// 窗口坐标处若是一个本机服务链接(dev server 打印的 http://localhost:5173 之类),
+    /// 返回(可访问的 URL, 视图坐标里链接所在行的矩形)。0.0.0.0 换成 localhost 才连得上
+    func localURLHit(atWindowPoint windowPoint: NSPoint) -> (url: URL, anchor: NSRect)? {
+        let cell = caretFrame.size
+        guard cell.width > 0, cell.height > 0 else { return nil }
+        let point = convert(windowPoint, from: nil)
+        guard bounds.contains(point) else { return nil }
+        let col = Int(point.x / cell.width)
+        let row = Int((frame.height - point.y) / cell.height)
+        let terminal = getTerminal()
+        guard col >= 0, col < terminal.cols, row >= 0, row < terminal.rows,
+              let line = terminal.getLine(row: row) else { return nil }
+        // 按列取字符:宽字符后的占位格补空格,列号与字符下标一一对应
+        let text = line.translateToString(trimRight: true, skipNullCellsFollowingWide: false)
+            .replacingOccurrences(of: "\u{0}", with: " ")
+        let characters = Array(text)
+        guard col < characters.count else { return nil }
+        let nsText = String(characters) as NSString
+        for match in Self.localURLPattern.matches(in: nsText as String, range: NSRange(location: 0, length: nsText.length)) {
+            // 只含 ASCII,NSString 下标即列号
+            guard match.range.location <= col, col < match.range.location + match.range.length else { continue }
+            var raw = nsText.substring(with: match.range)
+            // 句末标点不算链接
+            while let last = raw.last, ".,;:!?".contains(last) { raw.removeLast() }
+            raw = raw.replacingOccurrences(of: "0.0.0.0", with: "localhost")
+            guard let url = URL(string: raw) else { return nil }
+            let anchor = NSRect(x: CGFloat(match.range.location) * cell.width,
+                                y: frame.height - CGFloat(row + 1) * cell.height,
+                                width: CGFloat(max(match.range.length, 1)) * cell.width,
+                                height: cell.height)
+            return (url, anchor)
+        }
+        return nil
+    }
+
     /// 窗口坐标处若是一个真实存在的图片文件路径,返回(绝对路径, 视图坐标里该路径所在行的矩形)。
     /// 先按「整行写满就续到相邻行」拼出软折行的长路径(截图临时路径常常一行放不下),
     /// 拼错了也只是文件不存在,再退回单行识别
@@ -1137,9 +1178,11 @@ final class TermiteTerminalView: LocalProcessTerminalView {
             return
         }
         let enabled = UserDefaults.standard.object(forKey: SettingsKeys.pasteProtection) as? Bool ?? true
+        let bracketed = getTerminal().bracketedPasteMode
+        let agentForeground = MainActor.assumeIsolated { session?.isAgentProgram ?? false }
         guard enabled,
               let text = pb.string(forType: .string),
-              Self.needsConfirmation(text) else {
+              Self.needsConfirmation(text, bracketed: bracketed, agentForeground: agentForeground) else {
             super.paste(sender)
             return
         }
@@ -1179,14 +1222,29 @@ final class TermiteTerminalView: LocalProcessTerminalView {
         return url.path
     }
 
-    /// 多行,或单行但含高危命令片段
-    static func needsConfirmation(_ text: String) -> Bool {
+    /// 什么时候要先确认:
+    /// - 前台是 Claude Code 等 agent 且开了括号粘贴:贴的是给 AI 的文字,什么都不会被执行,不打扰;
+    /// - 开了括号粘贴(zsh 默认):多行也只是进输入行、要再按回车才跑,只拦高危命令;
+    /// - 没开括号粘贴:换行就等于回车,多行一律确认
+    static func needsConfirmation(_ text: String, bracketed: Bool, agentForeground: Bool) -> Bool {
+        if bracketed && agentForeground { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.contains("\n") { return true }
-        let lower = trimmed.lowercased()
-        if lower.hasPrefix("sudo ") { return true }
+        if !bracketed, trimmed.contains("\n") { return true }
+        return isDangerous(trimmed)
+    }
+
+    /// 高危命令片段:sudo、rm -rf、格式化磁盘、fork 炸弹、把网上下载的脚本直接喂给 shell
+    static func isDangerous(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let lines = lower.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        if lines.contains(where: { $0.hasPrefix("sudo ") }) { return true }
         let dangerous = ["rm -rf", "rm -fr", "mkfs", "dd if=", "shutdown", "reboot", ":(){", "> /dev/sd", "chmod -r 777 /"]
-        return dangerous.contains { lower.contains($0) }
+        if dangerous.contains(where: { lower.contains($0) }) { return true }
+        // curl … | sh / wget … | sudo bash / … | python3:管道进解释器
+        return lower.range(
+            of: #"(curl|wget)[^|\n]*\|\s*(sudo\s+)?(ba|z|fi|da|k)?sh\b|(curl|wget)[^|\n]*\|\s*(sudo\s+)?(python3?|ruby|perl|node)\b"#,
+            options: .regularExpression
+        ) != nil
     }
 
     static func preview(_ text: String) -> String {

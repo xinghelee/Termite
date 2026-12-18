@@ -171,6 +171,11 @@ struct TerminalCommands: Commands {
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
 
+            Button("搜索终端输出…") {
+                SessionManager.shared.outputSearch.toggle()
+            }
+            .keyboardShortcut("f", modifiers: [.command, .option])
+
             Button("生成今日工作日报…") {
                 SessionManager.shared.dailyReportPresented = true
             }

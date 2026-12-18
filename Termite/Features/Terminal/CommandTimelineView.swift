@@ -107,6 +107,16 @@ private struct CommandRecordRow: View {
                     Text("已复制")
                         .foregroundStyle(theme.accentColor)
                 } else if hovering {
+                    if !record.succeeded, let manager = session.manager {
+                        Button {
+                            AgentHandoff.handOff(record, from: session, in: manager)
+                        } label: {
+                            Image(systemName: "sparkles")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.accentColor)
+                        .help("把这条命令和报错输出交给 Claude")
+                    }
                     if record.hasOutput, let previous = session.previousRun(of: record) {
                         Button {
                             onDiff(previous)

@@ -9,6 +9,15 @@ struct CommandPaletteView: View {
     @State private var query = ""
     @State private var selectionIndex = 0
     @State private var themeStore = ThemeStore.shared
+    /// ⇧⌘K「用 AI 生成命令」的进行态;非 nil 时面板只显示它的结果
+    @State private var aiPhase: AIPhase?
+    @State private var aiTask: Task<Void, Never>?
+
+    enum AIPhase: Equatable {
+        case loading(String)
+        case done(task: String, command: String)
+        case failed(task: String, message: String)
+    }
 
     /// 本窗口的面板控制器(多窗口下各自独立)
     private var controller: CommandPaletteController { sessionManager.palette }
@@ -96,6 +105,29 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "history-search", title: String(localized: "搜索命令历史(跨会话)"), subtitle: "⌘⇧H", icon: "clock.arrow.circlepath") {
                 m.historySearch.toggle()
             },
+            PaletteCommand(id: "output-search", title: String(localized: "搜索终端输出(跨会话)"), subtitle: "⌥⌘F", icon: "text.magnifyingglass") {
+                m.outputSearch.toggle()
+            },
+            PaletteCommand(
+                id: "handoff",
+                title: String(localized: "把上条报错交给 Claude"),
+                icon: "sparkles",
+                isEnabled: m.selected.flatMap(AgentHandoff.failedRecord) != nil
+            ) {
+                if let session = m.selected, let record = AgentHandoff.failedRecord(in: session) {
+                    AgentHandoff.handOff(record, from: session, in: m)
+                }
+            },
+            PaletteCommand(
+                id: "launch-config",
+                title: String(localized: "编辑项目启动配置(.termite.yml)"),
+                icon: "play.rectangle",
+                isEnabled: ProjectStore.shared.current(for: m) != nil
+            ) {
+                if let project = ProjectStore.shared.current(for: m) {
+                    ProjectLaunchConfig.editTemplate(projectPath: project.path)
+                }
+            },
             PaletteCommand(id: "jump-dir", title: String(localized: "跳转目录"), subtitle: "⌘O", icon: "arrow.turn.down.right", isEnabled: hasSession) {
                 m.directoryJumper.toggle()
             },
@@ -163,10 +195,10 @@ struct CommandPaletteView: View {
 
     /// ⇧⌘K 空查询时的分组(按 id 从命令清单里取,清单是唯一事实来源)
     private static let quickGroups: [(title: LocalizedStringResource, ids: [String])] = [
-        ("搜索", ["find", "history-search", "jump-dir", "all-commands"]),
+        ("搜索", ["find", "output-search", "history-search", "jump-dir", "all-commands"]),
         ("面板", ["file-browser", "git-panel", "timeline", "focus-attention"]),
         ("标签与分屏", ["new-tab", "split-h", "split-v", "broadcast", "quick-terminal"]),
-        ("工具", ["copy-output", "clear", "ports", "daily-report", "clone-repo", "reveal-cwd"]),
+        ("工具", ["handoff", "copy-output", "clear", "launch-config", "ports", "daily-report", "clone-repo", "reveal-cwd"]),
     ]
 
     /// 带着输入的文字去各处搜(只在快捷模式出现)
@@ -180,14 +212,86 @@ struct CommandPaletteView: View {
             PaletteCommand(id: "q.history", title: String(localized: "在命令历史中搜索「\(text)」"), subtitle: "⌘⇧H", icon: "clock.arrow.circlepath") {
                 m.historySearch.present(seed: text)
             },
+            PaletteCommand(id: "q.output", title: String(localized: "在所有终端输出中搜索「\(text)」"), subtitle: "⌥⌘F", icon: "text.magnifyingglass") {
+                m.outputSearch.present(seed: text)
+            },
             PaletteCommand(id: "q.dir", title: String(localized: "跳转到匹配「\(text)」的目录"), subtitle: "⌘O", icon: "arrow.turn.down.right", isEnabled: hasSession) {
                 m.directoryJumper.present(seed: text)
+            },
+            PaletteCommand(id: "q.ai", title: String(localized: "用 AI 生成命令:「\(text)」"), subtitle: "claude -p", icon: "sparkles", isEnabled: hasSession, keepsOpen: true) {
+                startAI(text)
             },
         ]
     }
 
+    // MARK: - AI 生成命令
+
+    private var aiSection: [PaletteCommand] {
+        guard let aiPhase else { return [] }
+        switch aiPhase {
+        case .loading(let task):
+            return [PaletteCommand(id: "ai.loading", title: String(localized: "正在生成:\(task)…"), icon: "sparkles", isEnabled: false) {}]
+        case .done(let task, let command):
+            return [
+                PaletteCommand(id: "ai.insert", title: command, subtitle: String(localized: "回车插入(不执行)"), icon: "arrow.down.to.line") {
+                    insertGenerated(command)
+                },
+                PaletteCommand(id: "ai.copy", title: String(localized: "复制命令"), icon: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                },
+                PaletteCommand(id: "ai.retry", title: String(localized: "重新生成"), icon: "arrow.clockwise", keepsOpen: true) {
+                    startAI(task)
+                },
+            ]
+        case .failed(let task, let message):
+            return [
+                PaletteCommand(id: "ai.error", title: message, icon: "exclamationmark.triangle", isEnabled: false) {},
+                PaletteCommand(id: "ai.retry", title: String(localized: "重试"), icon: "arrow.clockwise", keepsOpen: true) {
+                    startAI(task)
+                },
+            ]
+        }
+    }
+
+    private func startAI(_ task: String) {
+        aiTask?.cancel()
+        aiPhase = .loading(task)
+        selectionIndex = 0
+        let cwd = sessionManager.selected?.workingDirectory
+        let shell = ((ProcessInfo.processInfo.environment["SHELL"] ?? "zsh") as NSString).lastPathComponent
+        aiTask = Task {
+            do {
+                let command = try await ClaudeCLI.generateCommand(task: task, cwd: cwd, shell: shell)
+                guard !Task.isCancelled else { return }
+                aiPhase = .done(task: task, command: command)
+            } catch {
+                guard !Task.isCancelled else { return }
+                aiPhase = .failed(task: task, message: error.localizedDescription)
+            }
+            selectionIndex = 0
+        }
+    }
+
+    /// 插入当前终端但不回车:shell 提示符下先 ^U 清掉半截输入;前台是 TUI 时按粘贴贴进去
+    private func insertGenerated(_ command: String) {
+        guard let session = sessionManager.selected else { return }
+        if session.runningCommand {
+            AgentHandoff.paste(command, into: session)
+        } else if command.contains("\n") {
+            session.sendText("\u{15}")
+            AgentHandoff.paste(command, into: session)
+        } else {
+            session.sendText("\u{15}" + command)
+        }
+        session.focusTerminal()
+    }
+
     /// 分段后的结果;标题为 nil 的段不画段头
     private var sections: [(title: String?, commands: [PaletteCommand])] {
+        if aiPhase != nil {
+            return [(String(localized: "AI 生成的命令"), aiSection)]
+        }
         let all = commands
         let trimmed = trimmedQuery
         if trimmed.isEmpty {
@@ -277,7 +381,18 @@ struct CommandPaletteView: View {
         )
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.1), lineWidth: 1))
         .onAppear { query = ""; selectionIndex = 0 }
-        .onChange(of: query) { _, _ in selectionIndex = 0 }
+        .onChange(of: query) { _, _ in
+            selectionIndex = 0
+            // 改了文字就回到搜索结果,丢弃进行中的生成
+            if aiPhase != nil {
+                aiTask?.cancel()
+                aiPhase = nil
+            }
+        }
+        .onDisappear {
+            aiTask?.cancel()
+            aiPhase = nil
+        }
         // 面板开着时在 ⌘P / ⇧⌘K 间切换:视图不重建,手动清场
         .onChange(of: controller.mode) { _, _ in query = ""; selectionIndex = 0 }
     }
@@ -307,7 +422,7 @@ struct CommandPaletteView: View {
         guard rows.indices.contains(selectionIndex) else { return }
         let command = rows[selectionIndex]
         guard command.isEnabled else { return }
-        controller.dismiss()
+        if !command.keepsOpen { controller.dismiss() }
         command.run()
     }
 }

@@ -79,3 +79,56 @@ final class PortMonitorTests: XCTestCase {
         XCTAssertEqual(entries[1].address, "*")
     }
 }
+
+final class CommandOutputSearchTests: XCTestCase {
+
+    private var store: CommandHistoryStore!
+    private var path: String!
+
+    override func setUp() {
+        path = NSTemporaryDirectory() + "termite-output-\(UUID().uuidString).sqlite"
+        store = CommandHistoryStore(path: path)
+    }
+
+    override func tearDown() {
+        store = nil
+        try? FileManager.default.removeItem(atPath: path)
+    }
+
+    func testFindsOutputLineAndLocation() {
+        let session = UUID()
+        store.record(command: "npm run dev", cwd: "/tmp/web", exitCode: 1, duration: 3, branch: nil,
+                     output: "starting\nError: connect ECONNREFUSED 127.0.0.1:5432\nbye",
+                     sessionID: session, outputRow: 120)
+        store.record(command: "ls", cwd: "/tmp", exitCode: 0, duration: 0.1, branch: nil,
+                     output: "a\nb", sessionID: session, outputRow: 200)
+        let hits = store.searchOutput("econnrefused")
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertEqual(hits.first?.entry.command, "npm run dev")
+        XCTAssertEqual(hits.first?.sessionID, session)
+        XCTAssertEqual(hits.first?.outputRow, 120)
+        XCTAssertEqual(hits.first?.lineIndex, 1)
+        XCTAssertEqual(hits.first?.line, "Error: connect ECONNREFUSED 127.0.0.1:5432")
+        XCTAssertEqual(store.output(of: hits[0].id), "starting\nError: connect ECONNREFUSED 127.0.0.1:5432\nbye")
+    }
+
+    func testLikeWildcardsAreLiteral() {
+        store.record(command: "echo", cwd: nil, exitCode: 0, duration: nil, branch: nil, output: "100% done")
+        store.record(command: "echo", cwd: nil, exitCode: 0, duration: nil, branch: nil, output: "1000 done")
+        XCTAssertEqual(store.searchOutput("0% d").count, 1)
+        XCTAssertEqual(store.searchOutput("a_b").count, 0)
+    }
+
+    func testCommandsWithoutOutputAreNotHits() {
+        store.record(command: "git status", cwd: nil, exitCode: 0, duration: nil, branch: nil)
+        XCTAssertTrue(store.searchOutput("git").isEmpty)
+        XCTAssertTrue(store.searchOutput("   ").isEmpty)
+    }
+
+    func testClearOutputs() {
+        store.record(command: "x", cwd: nil, exitCode: 0, duration: nil, branch: nil, output: "secret token")
+        store.clearOutputs()
+        XCTAssertTrue(store.searchOutput("secret").isEmpty)
+        XCTAssertEqual(store.search("x").count, 1) // 命令本身还在
+    }
+}

@@ -1142,13 +1142,54 @@ final class TerminalSession: Identifiable {
         if commandHistory.count > 200 { commandHistory.removeFirst(commandHistory.count - 200) }
         if end > start { hasCommandOutput = true }
         // 跨会话历史落盘(⌘⇧H 搜索与日报的数据源)
+        let saved = savedOutput(start: start, end: end)
         CommandHistoryStore.shared.record(
             command: record.commandText,
             cwd: workingDirectory,
             exitCode: code,
             duration: duration,
-            branch: gitBranch
+            branch: gitBranch,
+            output: saved?.text,
+            sessionID: id,
+            outputRow: saved?.row
         )
+    }
+
+    /// 落盘用的输出:只取尾部(报错几乎都在最后),行数与字节都封顶,避免长输出拖慢命令收尾
+    private func savedOutput(start: Int, end: Int) -> (text: String, row: Int)? {
+        guard UserDefaults.standard.object(forKey: SettingsKeys.saveCommandOutput) as? Bool ?? true,
+              end > start else { return nil }
+        refreshScrollInvariantBounds()
+        let from = max(start, siLower, end - 2000)
+        guard end > from else { return nil }
+        var text = extractText(from: from, to: end)
+        var row = from
+        let limit = CommandHistoryStore.maxOutputBytes
+        if text.utf8.count > limit {
+            // 按行从头丢,保持行号可换算
+            var lines = text.components(separatedBy: "\n")
+            var size = text.utf8.count
+            while size > limit, lines.count > 1 {
+                size -= lines.removeFirst().utf8.count + 1
+                row += 1
+            }
+            text = lines.joined(separator: "\n")
+            if text.utf8.count > limit { text = String(decoding: text.utf8.suffix(limit), as: UTF8.self) }
+        }
+        return text.isEmpty ? nil : (text, row)
+    }
+
+    /// 滚动到某个 scroll-invariant 行(跨会话输出搜索的定位);该行已被 scrollback 修剪掉则返回 false
+    @discardableResult
+    func scrollTo(row: Int) -> Bool {
+        refreshScrollInvariantBounds()
+        guard row >= siLower, row < siUpper else { return false }
+        let terminal = terminalView.getTerminal()
+        let maxScrollback = max((siUpper - siLower) - terminal.rows, 1)
+        // 让目标行落在视口上方三分之一处,上下文都看得到
+        let target = row - siLower - terminal.rows / 3
+        terminalView.scroll(toPosition: min(max(Double(target) / Double(maxScrollback), 0), 1))
+        return true
     }
 
     /// 嗅探输出是否结构化数据:只看首尾几行,避免大输出全量扫描。

@@ -107,6 +107,19 @@ struct StatusBarView: View {
             .foregroundStyle(code == 0 ? Color.green : Color.red)
             .help(code == 0 ? "上条命令成功" : "上条命令退出码 \(code)")
         }
+        if let failed = AgentHandoff.failedRecord(in: session) {
+            Button {
+                AgentHandoff.handOff(failed, from: session, in: sessionManager)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "sparkles")
+                    Text("交给 Claude")
+                }
+                .foregroundStyle(theme.accentColor)
+            }
+            .buttonStyle(.plain)
+            .help("把这条命令和报错输出贴给 Claude Code(同标签已有就用它,没有就在旁边分屏起一个)")
+        }
         if let url = session.detectedLocalURL {
             separatorDot
             Button {

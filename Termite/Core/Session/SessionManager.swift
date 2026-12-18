@@ -81,6 +81,10 @@ final class SessionManager {
     let directoryJumper = CommandPaletteController()
     /// 本窗口的 ⌘⇧H 命令历史搜索状态
     let historySearch = CommandPaletteController()
+    /// 本窗口的 ⌥⌘F 跨会话输出搜索状态
+    let outputSearch = CommandPaletteController()
+    /// 输出搜索命中了已关闭的会话:弹层展示存下的输出
+    var outputSnapshot: OutputSnapshot?
     /// 日报弹层
     var dailyReportPresented = false
     /// 端口管理弹层
@@ -198,10 +202,54 @@ final class SessionManager {
         }
         newTab(directory: path)
         tabs.last?.projectPath = path
+        // 项目带 .termite.yml:按它摆分屏、跑命令(内容没被信任过先确认)
+        if let (config, digest) = ProjectLaunchConfig.load(projectPath: path), let tab = tabs.last {
+            applyLaunchConfig(config, run: ProjectLaunchConfig.confirm(config, digest: digest, projectPath: path),
+                              projectPath: path, to: tab)
+        }
         // 绑定落定后才记得住归属(newTab 里 projectPath 还是空的)
         rememberSpaceTab()
         selected?.focusTerminal()
         persistOpenTabs()
+    }
+
+    /// 把刚建好的单 pane 标签按启动配置展开。auto:第一个在左,其余在右侧上下叠;
+    /// columns / rows:依次并排 / 依次叠放。run=false 时只摆布局不跑命令
+    private func applyLaunchConfig(_ config: ProjectLaunchConfig, run: Bool, projectPath: String, to tab: PaneTab) {
+        guard let first = session(tab.focusedID) else { return }
+        guard run else { return }
+        var leaves: [TerminalSession] = [first]
+        for (index, pane) in config.panes.enumerated() where index > 0 {
+            let created = makeSession(directory: config.directory(of: pane, projectPath: projectPath))
+            sessions.append(created)
+            let anchor: TerminalSession
+            let axis: SplitAxis
+            switch config.layout {
+            case .columns: (anchor, axis) = (leaves[leaves.count - 1], .horizontal)
+            case .rows: (anchor, axis) = (leaves[leaves.count - 1], .vertical)
+            case .auto: (anchor, axis) = index == 1 ? (first, .horizontal) : (leaves[leaves.count - 1], .vertical)
+            }
+            // 链式对半分会越分越窄:按剩余份数给比例,同一方向上的 pane 等宽/等高
+            let sameAxisRemaining: Int
+            switch config.layout {
+            case .auto: sameAxisRemaining = index == 1 ? 2 : config.panes.count - index + 1
+            default: sameAxisRemaining = config.panes.count - index + 1
+            }
+            tab.root = tab.root.splitting(leaf: anchor.id, into: created.id, axis: axis, branchID: UUID(),
+                                          ratio: 1.0 / Double(sameAxisRemaining))
+            leaves.append(created)
+        }
+        // 第一个 pane 的目录也按配置来(newTab 开在项目根)
+        if let firstCwd = config.panes.first.map({ config.directory(of: $0, projectPath: projectPath) }),
+           firstCwd != projectPath {
+            first.sendText(" cd \(TermiteTerminalView.shellEscaped(firstCwd))\n")
+        }
+        for (pane, session) in zip(config.panes, leaves) {
+            if let name = pane.name { session.customName = name }
+            // 命令先进输入缓冲,shell 起来后自己读到
+            if let command = pane.command { session.sendText(command + "\n") }
+        }
+        tab.focusedID = first.id
     }
 
     /// 标签的项目归属:显式绑定优先,否则聚焦会话 cwd 前缀匹配侧边栏项目

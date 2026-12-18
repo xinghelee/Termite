@@ -54,5 +54,7 @@ struct PaletteCommand: Identifiable {
     let icon: String
     /// 是否当前可用(如「分屏」需有活跃会话)
     var isEnabled: Bool = true
+    /// 执行后面板不关(如 AI 生成命令:结果还要在面板里确认)
+    var keepsOpen: Bool = false
     let run: () -> Void
 }

@@ -6354,6 +6354,426 @@
           }
         }
       }
+    },
+    "「保存命令输出」已在设置中关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Save command output” is turned off in Settings"
+          }
+        }
+      }
+    },
+    "%@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "AI 生成的命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-Generated Command"
+          }
+        }
+      }
+    },
+    "Claude Code 没有启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code didn’t start"
+          }
+        }
+      }
+    },
+    "claude 运行失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "claude failed to run"
+          }
+        }
+      }
+    },
+    "交给 Claude": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Claude"
+          }
+        }
+      }
+    },
+    "会话已关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session closed"
+          }
+        }
+      }
+    },
+    "保存命令输出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save command output"
+          }
+        }
+      }
+    },
+    "危险命令(rm -rf、sudo、curl | sh 等)先确认;shell 不支持括号粘贴时多行也确认。贴给 Claude Code 等 agent 的内容不拦": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm dangerous commands (rm -rf, sudo, curl | sh…) first; also multi-line text when the shell lacks bracketed paste. Text pasted into agents like Claude Code is never blocked"
+          }
+        }
+      }
+    },
+    "只打开目录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Just Open the Folder"
+          }
+        }
+      }
+    },
+    "回车插入(不执行)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return inserts it (doesn’t run)"
+          }
+        }
+      }
+    },
+    "回车跳到那个标签并定位到该行 · 只收录启用 shell 集成后跑完的命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return jumps to that tab and line · Only commands finished with shell integration on are included"
+          }
+        }
+      }
+    },
+    "在所有终端输出中搜索「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search All Terminal Output for “%@”"
+          }
+        }
+      }
+    },
+    "复制命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Command"
+          }
+        }
+      }
+    },
+    "存到本机历史库,用 ⌥⌘F 跨标签搜索;只保留最近 3000 条命令的输出。关闭会清空已存的输出": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kept in the local history database so ⌥⌘F can search across tabs; output is kept for the latest 3,000 commands. Turning this off deletes saved output"
+          }
+        }
+      }
+    },
+    "将在各分屏中运行:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These commands will run in their panes:"
+          }
+        }
+      }
+    },
+    "悬停预览本机网页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview local web pages on hover"
+          }
+        }
+      }
+    },
+    "我在 %@ 运行的命令失败了(退出码 %@):": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A command I ran in %1$@ failed (exit code %2$@):"
+          }
+        }
+      }
+    },
+    "把上条报错交给 Claude": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Claude About the Last Error"
+          }
+        }
+      }
+    },
+    "把这条命令和报错输出交给 Claude": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Claude about this command and its error output"
+          }
+        }
+      }
+    },
+    "把这条命令和报错输出贴给 Claude Code(同标签已有就用它,没有就在旁边分屏起一个)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste this command and its error output into Claude Code (uses one already in this tab, or opens one in a split)"
+          }
+        }
+      }
+    },
+    "报错已复制到剪贴板,可以手动粘贴给任意 AI。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The error was copied to the clipboard, so you can paste it into any AI."
+          }
+        }
+      }
+    },
+    "按 .termite.yml 启动「%@」?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start “%@” with .termite.yml?"
+          }
+        }
+      }
+    },
+    "搜索所有终端的命令输出…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search command output in all terminals…"
+          }
+        }
+      }
+    },
+    "搜索终端输出…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Terminal Output…"
+          }
+        }
+      }
+    },
+    "搜索终端输出(跨会话)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Terminal Output (All Sessions)"
+          }
+        }
+      }
+    },
+    "文件内容改动后会再次询问。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’ll be asked again if the file changes."
+          }
+        }
+      }
+    },
+    "正在生成:%@…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generating: %@…"
+          }
+        }
+      }
+    },
+    "没找到 claude 命令行,请先安装 Claude Code": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The claude command wasn’t found. Install Claude Code first"
+          }
+        }
+      }
+    },
+    "没有找到": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matches"
+          }
+        }
+      }
+    },
+    "没有生成出命令": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No command was generated"
+          }
+        }
+      }
+    },
+    "生成超时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generation timed out"
+          }
+        }
+      }
+    },
+    "用 AI 生成命令:「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generate a Command with AI: “%@”"
+          }
+        }
+      }
+    },
+    "编辑项目启动配置(.termite.yml)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Project Launch Config (.termite.yml)"
+          }
+        }
+      }
+    },
+    "该会话已关闭或这段输出已滚出回滚缓冲,以下是保存时的内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This session is closed or the output has left the scrollback; showing the saved copy"
+          }
+        }
+      }
+    },
+    "请分析原因并帮我修复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please find the cause and help me fix it."
+          }
+        }
+      }
+    },
+    "输出末尾:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End of output:"
+          }
+        }
+      }
+    },
+    "运行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run"
+          }
+        }
+      }
+    },
+    "重新生成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regenerate"
+          }
+        }
+      }
+    },
+    "重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        }
+      }
+    },
+    "预览": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview"
+          }
+        }
+      }
+    },
+    "鼠标停在 http://localhost:3000 这类链接上时显示页面缩略图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show a page thumbnail when the pointer rests on a link like http://localhost:3000"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

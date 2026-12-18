@@ -365,6 +365,7 @@ private struct SessionSettingsPage: View {
     @AppStorage(SettingsKeys.notifyLongCommand) private var notifyLongCommand = true
     @AppStorage(SettingsKeys.attentionDetection) private var attentionDetection = true
     @AppStorage(SettingsKeys.notifyAttention) private var notifyAttention = true
+    @AppStorage(SettingsKeys.saveCommandOutput) private var saveCommandOutput = true
 
     var body: some View {
         SettingsPage {
@@ -419,6 +420,17 @@ private struct SessionSettingsPage: View {
                 SettingsToggleRow(title: "等待输入时系统通知", isOn: $notifyAttention)
                     .disabled(!attentionDetection)
             }
+
+            SettingsGroup("历史") {
+                SettingsToggleRow(
+                    title: "保存命令输出",
+                    caption: "存到本机历史库,用 ⌥⌘F 跨标签搜索;只保留最近 3000 条命令的输出。关闭会清空已存的输出",
+                    isOn: $saveCommandOutput
+                )
+                .onChange(of: saveCommandOutput) { _, enabled in
+                    if !enabled { CommandHistoryStore.shared.clearOutputs() }
+                }
+            }
         }
     }
 }
@@ -429,6 +441,7 @@ private struct BehaviorSettingsPage: View {
     @AppStorage(SettingsKeys.copyOnSelect) private var copyOnSelect = true
     @AppStorage(SettingsKeys.middleClickPaste) private var middleClickPaste = false
     @AppStorage(SettingsKeys.pasteProtection) private var pasteProtection = true
+    @AppStorage(SettingsKeys.localURLPreview) private var localURLPreview = true
     @AppStorage(SettingsKeys.fileOpenAppPath) private var openAppPath = ""
     @AppStorage(SettingsKeys.editorAppPath) private var editorAppPath = ""
 
@@ -439,8 +452,16 @@ private struct BehaviorSettingsPage: View {
                 SettingsToggleRow(title: "中键粘贴", isOn: $middleClickPaste)
                 SettingsToggleRow(
                     title: "粘贴保护",
-                    caption: "多行或危险命令(rm -rf、sudo 等)先确认",
+                    caption: "危险命令(rm -rf、sudo、curl | sh 等)先确认;shell 不支持括号粘贴时多行也确认。贴给 Claude Code 等 agent 的内容不拦",
                     isOn: $pasteProtection
+                )
+            }
+
+            SettingsGroup("预览") {
+                SettingsToggleRow(
+                    title: "悬停预览本机网页",
+                    caption: "鼠标停在 http://localhost:3000 这类链接上时显示页面缩略图",
+                    isOn: $localURLPreview
                 )
             }
 

@@ -13,6 +13,10 @@ enum SettingsKeys {
     /// 窗口没有标签时自动新建终端(跳过「新建标签页」空白页);默认关,保留空白引导页
     static let autoNewTabOnEmpty = "terminal.autoNewTabOnEmpty"
     static let pasteProtection = "terminal.pasteProtection"
+    /// 命令输出存入本地历史库(⌥⌘F 跨会话搜输出的数据源)
+    static let saveCommandOutput = "history.saveCommandOutput"
+    /// 鼠标悬停 localhost 链接时预览页面缩略图
+    static let localURLPreview = "terminal.localURLPreview"
     /// ⌥ 作为 Meta 键(发 ESC 前缀;关闭则输入特殊字符)
     static let optionAsMeta = "terminal.optionAsMeta"
     static let scrollbackLines = "terminal.scrollbackLines"

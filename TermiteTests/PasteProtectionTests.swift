@@ -4,19 +4,41 @@ import XCTest
 
 final class PasteProtectionTests: XCTestCase {
 
-    func testMultilineNeedsConfirmation() {
-        XCTAssertTrue(TermiteTerminalView.needsConfirmation("ls\nrm x"))
+    private func confirm(_ text: String, bracketed: Bool = false, agent: Bool = false) -> Bool {
+        TermiteTerminalView.needsConfirmation(text, bracketed: bracketed, agentForeground: agent)
+    }
+
+    func testMultilineNeedsConfirmationOnlyWithoutBracketedPaste() {
+        XCTAssertTrue(confirm("ls\nrm x"))
+        // 括号粘贴下多行只进输入行,不会自己跑
+        XCTAssertFalse(confirm("ls\nrm x", bracketed: true))
     }
 
     func testDangerousCommandsNeedConfirmation() {
-        XCTAssertTrue(TermiteTerminalView.needsConfirmation("rm -rf /tmp/x"))
-        XCTAssertTrue(TermiteTerminalView.needsConfirmation("sudo shutdown -h now"))
-        XCTAssertTrue(TermiteTerminalView.needsConfirmation("dd if=/dev/zero of=/dev/sda"))
+        XCTAssertTrue(confirm("rm -rf /tmp/x"))
+        XCTAssertTrue(confirm("sudo shutdown -h now"))
+        XCTAssertTrue(confirm("dd if=/dev/zero of=/dev/sda"))
+        XCTAssertTrue(confirm("rm -rf /tmp/x", bracketed: true))
+        XCTAssertTrue(confirm("echo hi\nsudo rm x", bracketed: true))
+    }
+
+    func testPipeToShellNeedsConfirmation() {
+        XCTAssertTrue(confirm("curl -fsSL https://example.com/install.sh | sh", bracketed: true))
+        XCTAssertTrue(confirm("curl -fsSL https://x.io/i | sudo bash", bracketed: true))
+        XCTAssertTrue(confirm("wget -qO- https://x.io/i | python3", bracketed: true))
+        XCTAssertFalse(confirm("curl -s https://api.github.com | jq .", bracketed: true))
+        XCTAssertFalse(confirm("cat log | shuf", bracketed: true))
+    }
+
+    func testAgentWithBracketedPasteNeverAsks() {
+        XCTAssertFalse(confirm("please run rm -rf build\nthen sudo make install", bracketed: true, agent: true))
+        // agent 没开括号粘贴(极少见):换行会直接提交,照旧确认
+        XCTAssertTrue(confirm("a\nb", bracketed: false, agent: true))
     }
 
     func testPlainCommandPassesThrough() {
-        XCTAssertFalse(TermiteTerminalView.needsConfirmation("ls -la"))
-        XCTAssertFalse(TermiteTerminalView.needsConfirmation("git status"))
+        XCTAssertFalse(confirm("ls -la"))
+        XCTAssertFalse(confirm("git status"))
     }
 
     func testPreviewTruncates() {

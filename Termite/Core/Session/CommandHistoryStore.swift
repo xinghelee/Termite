@@ -44,15 +44,41 @@ final class CommandHistoryStore: @unchecked Sendable {
             )
             """)
             execute("CREATE INDEX IF NOT EXISTS idx_commands_ts ON commands(ts DESC)")
+            // 输出全文(跨会话搜输出):老库逐列补上,列已存在时 ALTER 报错直接忽略
+            execute("ALTER TABLE commands ADD COLUMN output TEXT")
+            execute("ALTER TABLE commands ADD COLUMN session_id TEXT")
+            execute("ALTER TABLE commands ADD COLUMN output_row INTEGER")
         }
     }
+
+    /// 一次输出命中:哪条命令、在哪个会话、命中行及其在已存输出里的行号
+    struct OutputHit: Identifiable, Equatable {
+        let entry: Entry
+        let sessionID: UUID?
+        /// 已存输出首行对应的 scroll-invariant 行号(会话还活着时用来滚动定位)
+        let outputRow: Int?
+        /// 命中行在已存输出中的行序号
+        let lineIndex: Int
+        /// 命中行文本(去首尾空白,过长截断)
+        let line: String
+        var id: Int64 { entry.id }
+    }
+
+    /// 单条命令最多存的输出(取尾部:报错几乎都在最后)
+    static let maxOutputBytes = 32 * 1024
+    /// 只为最近这么多条命令保留输出,更早的只留命令本身
+    static let outputRetention = 3000
+    private var insertsSincePrune = 0
 
     deinit {
         sqlite3_close(db)
     }
 
     /// 命令结束时落一笔(命令文本已剥提示符;空文本不记)
-    func record(command: String, cwd: String?, exitCode: Int?, duration: Double?, branch: String?) {
+    func record(
+        command: String, cwd: String?, exitCode: Int?, duration: Double?, branch: String?,
+        output: String? = nil, sessionID: UUID? = nil, outputRow: Int? = nil
+    ) {
         let cleaned = Self.stripPrompt(command)
         guard !cleaned.isEmpty else { return }
         queue.async { [self] in
@@ -60,7 +86,7 @@ final class CommandHistoryStore: @unchecked Sendable {
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(
                 db,
-                "INSERT INTO commands(ts, cwd, command, exit_code, duration, branch) VALUES(?,?,?,?,?,?)",
+                "INSERT INTO commands(ts, cwd, command, exit_code, duration, branch, output, session_id, output_row) VALUES(?,?,?,?,?,?,?,?,?)",
                 -1, &statement, nil
             ) == SQLITE_OK else { return }
             defer { sqlite3_finalize(statement) }
@@ -83,8 +109,98 @@ final class CommandHistoryStore: @unchecked Sendable {
             } else {
                 sqlite3_bind_null(statement, 6)
             }
+            if let output, !output.isEmpty {
+                sqlite3_bind_text(statement, 7, output, -1, transient)
+            } else {
+                sqlite3_bind_null(statement, 7)
+            }
+            if let sessionID {
+                sqlite3_bind_text(statement, 8, sessionID.uuidString, -1, transient)
+            } else {
+                sqlite3_bind_null(statement, 8)
+            }
+            if let outputRow {
+                sqlite3_bind_int64(statement, 9, Int64(outputRow))
+            } else {
+                sqlite3_bind_null(statement, 9)
+            }
             sqlite3_step(statement)
+            insertsSincePrune += 1
+            if insertsSincePrune >= 200 {
+                insertsSincePrune = 0
+                pruneOutputs()
+            }
         }
+    }
+
+    /// 跨会话搜输出(不区分大小写的子串),按时间倒序;每条命令只报第一处命中
+    func searchOutput(_ query: String, limit: Int = 80) -> [OutputHit] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return [] }
+        return queue.sync { [self] in
+            guard let db else { return [] }
+            var statement: OpaquePointer?
+            let sql = """
+            SELECT id, ts, cwd, command, exit_code, duration, branch, output, session_id, output_row
+            FROM commands WHERE output LIKE ?1 ESCAPE '\\' ORDER BY ts DESC LIMIT \(limit)
+            """
+            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+            defer { sqlite3_finalize(statement) }
+            let escaped = trimmed
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_")
+            let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            sqlite3_bind_text(statement, 1, "%\(escaped)%", -1, transient)
+            var hits: [OutputHit] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                let entry = entry(from: statement)
+                guard let raw = sqlite3_column_text(statement, 7) else { continue }
+                let output = String(cString: raw)
+                let lines = output.components(separatedBy: "\n")
+                guard let index = lines.firstIndex(where: { $0.range(of: trimmed, options: .caseInsensitive) != nil })
+                else { continue }
+                let sessionID = sqlite3_column_type(statement, 8) == SQLITE_NULL
+                    ? nil : UUID(uuidString: String(cString: sqlite3_column_text(statement, 8)))
+                let row = sqlite3_column_type(statement, 9) == SQLITE_NULL
+                    ? nil : Int(sqlite3_column_int64(statement, 9))
+                hits.append(OutputHit(
+                    entry: entry, sessionID: sessionID, outputRow: row, lineIndex: index,
+                    line: String(lines[index].trimmingCharacters(in: .whitespaces).prefix(300))
+                ))
+            }
+            return hits
+        }
+    }
+
+    /// 某条记录存下的完整输出(会话已关时在弹层里看)
+    func output(of id: Int64) -> String? {
+        queue.sync { [self] in
+            guard let db else { return nil }
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT output FROM commands WHERE id = ?1", -1, &statement, nil) == SQLITE_OK
+            else { return nil }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_int64(statement, 1, id)
+            guard sqlite3_step(statement) == SQLITE_ROW, let raw = sqlite3_column_text(statement, 0) else { return nil }
+            return String(cString: raw)
+        }
+    }
+
+    /// 清空所有已存输出(设置里关掉「保存命令输出」时)
+    func clearOutputs() {
+        queue.async { [self] in
+            execute("UPDATE commands SET output = NULL WHERE output IS NOT NULL")
+        }
+    }
+
+    /// 只给最近 outputRetention 条命令留输出(在 queue 上调用)
+    private func pruneOutputs() {
+        execute("""
+        UPDATE commands SET output = NULL WHERE output IS NOT NULL AND id NOT IN (
+            SELECT id FROM commands WHERE output IS NOT NULL ORDER BY ts DESC LIMIT \(Self.outputRetention)
+        )
+        """)
     }
 
     /// 模糊搜索(命令/目录 contains),按时间倒序
@@ -129,17 +245,22 @@ final class CommandHistoryStore: @unchecked Sendable {
         }
         var result: [Entry] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            result.append(Entry(
-                id: sqlite3_column_int64(statement, 0),
-                timestamp: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1)),
-                cwd: String(cString: sqlite3_column_text(statement, 2)),
-                command: String(cString: sqlite3_column_text(statement, 3)),
-                exitCode: sqlite3_column_type(statement, 4) == SQLITE_NULL ? nil : Int(sqlite3_column_int(statement, 4)),
-                duration: sqlite3_column_type(statement, 5) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 5),
-                branch: sqlite3_column_type(statement, 6) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(statement, 6))
-            ))
+            result.append(entry(from: statement))
         }
         return result
+    }
+
+    /// 前 7 列(id … branch)解成 Entry
+    private func entry(from statement: OpaquePointer?) -> Entry {
+        Entry(
+            id: sqlite3_column_int64(statement, 0),
+            timestamp: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1)),
+            cwd: String(cString: sqlite3_column_text(statement, 2)),
+            command: String(cString: sqlite3_column_text(statement, 3)),
+            exitCode: sqlite3_column_type(statement, 4) == SQLITE_NULL ? nil : Int(sqlite3_column_int(statement, 4)),
+            duration: sqlite3_column_type(statement, 5) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 5),
+            branch: sqlite3_column_type(statement, 6) == SQLITE_NULL ? nil : String(cString: sqlite3_column_text(statement, 6))
+        )
     }
 
     private func execute(_ sql: String) {

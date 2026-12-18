@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import WebKit
 
 /// 鼠标悬停在终端里的图片路径上(⌘V 贴进去的截图路径、ls/agent 输出里的 xxx.png)
 /// 时,在路径下方浮出缩略图。浮层是不接收鼠标、不抢焦点的子窗口,盖在终端之上,
@@ -86,18 +87,32 @@ final class ImagePathPreview {
         else { return hide() }
         var view: NSView? = hit
         while let current = view, !(current is TermiteTerminalView) { view = current.superview }
-        guard let terminal = view as? TermiteTerminalView,
-              let (path, anchor) = terminal.imagePathHit(atWindowPoint: event.locationInWindow)
-        else { return hide() }
+        guard let terminal = view as? TermiteTerminalView else { return hide() }
+        // 图片路径优先;否则看是不是本机服务链接(localhost:5173 之类)
+        let key: String
+        let anchor: NSRect
+        let loader: (NSRect, NSWindow) -> Void
+        if let (path, rect) = terminal.imagePathHit(atWindowPoint: event.locationInWindow) {
+            key = path
+            anchor = rect
+            loader = { [weak self] a, w in self?.load(path: path, anchor: a, window: w) }
+        } else if Self.localPreviewEnabled,
+                  let (url, rect) = terminal.localURLHit(atWindowPoint: event.locationInWindow) {
+            key = "url:" + url.absoluteString
+            anchor = rect
+            loader = { [weak self] a, w in self?.loadWeb(url: url, anchor: a, window: w) }
+        } else {
+            return hide()
+        }
         let screenAnchor = window.convertToScreen(terminal.convert(anchor, to: nil))
-        guard path != currentPath else { return }
+        guard key != currentPath else { return }
         // 已在预览别的图:直接切换,不再等悬停延时
         let delay = panel?.isVisible == true ? 0 : hoverDelay
         hide()
-        currentPath = path
+        currentPath = key
         let work = DispatchWorkItem { [weak self, weak window] in
-            guard let self, let window, self.currentPath == path else { return }
-            self.load(path: path, anchor: screenAnchor, window: window)
+            guard let self, let window, self.currentPath == key else { return }
+            loader(screenAnchor, window)
         }
         pendingShow = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -174,16 +189,41 @@ final class ImagePathPreview {
         let natural = loaded.pixelSize.map { NSSize(width: $0.width / window.backingScaleFactor,
                                                      height: $0.height / window.backingScaleFactor) }
             ?? loaded.image.size
-        let fit = min(1, maxSize.width / natural.width, maxSize.height / natural.height)
-        let imageSize = NSSize(width: max(1, (natural.width * fit).rounded()),
-                               height: max(1, (natural.height * fit).rounded()))
-
         var captionParts = [(path as NSString).lastPathComponent]
         if let px = loaded.pixelSize { captionParts.append("\(Int(px.width))×\(Int(px.height))") }
         if let bytes = loaded.byteCount {
             captionParts.append(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
         }
-        let caption = NSTextField(labelWithString: captionParts.joined(separator: "  ·  "))
+        present(image: loaded.image, natural: natural, caption: captionParts.joined(separator: "  ·  "),
+                anchor: anchor, window: window)
+    }
+
+    // MARK: - 本机服务链接预览
+
+    /// 设置开关(默认开)
+    static var localPreviewEnabled: Bool {
+        UserDefaults.standard.object(forKey: SettingsKeys.localURLPreview) as? Bool ?? true
+    }
+
+    private func loadWeb(url: URL, anchor: NSRect, window: NSWindow) {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let key = "url:" + url.absoluteString
+        WebPageSnapshotter.shared.snapshot(url) { [weak self] image, title in
+            guard let self, self.loadGeneration == generation, self.currentPath == key, let image else { return }
+            var parts: [String] = []
+            if let title, !title.isEmpty { parts.append(title) }
+            parts.append((url.host ?? "") + (url.port.map { ":\($0)" } ?? "") + url.path)
+            self.present(image: image, natural: image.size, caption: parts.joined(separator: "  ·  "),
+                         anchor: anchor, window: window)
+        }
+    }
+
+    private func present(image: NSImage, natural: NSSize, caption captionText: String, anchor: NSRect, window: NSWindow) {
+        let fit = min(1, maxSize.width / natural.width, maxSize.height / natural.height)
+        let imageSize = NSSize(width: max(1, (natural.width * fit).rounded()),
+                               height: max(1, (natural.height * fit).rounded()))
+        let caption = NSTextField(labelWithString: captionText)
         caption.font = .systemFont(ofSize: 11)
         caption.textColor = .secondaryLabelColor
         caption.lineBreakMode = .byTruncatingMiddle
@@ -204,7 +244,7 @@ final class ImagePathPreview {
             x: ((width - imageSize.width) / 2).rounded(),
             y: padding + captionHeight + 6,
             width: imageSize.width, height: imageSize.height))
-        imageView.image = loaded.image
+        imageView.image = image
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.wantsLayer = true
         imageView.layer?.cornerRadius = 4
@@ -248,5 +288,87 @@ final class ImagePathPreview {
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
         return panel
+    }
+}
+
+/// 把本机页面渲染成缩略图:隐形窗口里的 WKWebView 加载完再拍一张。
+/// 一次只跑一个;同一 URL 15 秒内复用上次的图,鼠标来回晃不会反复加载
+@MainActor
+final class WebPageSnapshotter: NSObject, WKNavigationDelegate {
+    static let shared = WebPageSnapshotter()
+
+    private let viewport = NSSize(width: 1280, height: 800)
+    private var cache: [URL: (image: NSImage, title: String?, at: Date)] = [:]
+    private var webView: WKWebView?
+    private var window: NSWindow?
+    private var pending: (url: URL, completion: (NSImage?, String?) -> Void)?
+    private var timeout: DispatchWorkItem?
+
+    func snapshot(_ url: URL, completion: @escaping (NSImage?, String?) -> Void) {
+        if let hit = cache[url], Date().timeIntervalSince(hit.at) < 15 {
+            completion(hit.image, hit.title)
+            return
+        }
+        // 换了目标:上一个直接作废
+        finish(image: nil, title: nil)
+        let webView = self.webView ?? makeWebView()
+        pending = (url, completion)
+        let timer = DispatchWorkItem { [weak self] in self?.finish(image: nil, title: nil) }
+        timeout = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: timer)
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5))
+    }
+
+    private func makeWebView() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        // 不落 cookie / 缓存,也不影响用户浏览器里的登录态
+        config.websiteDataStore = .nonPersistent()
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        let webView = WKWebView(frame: NSRect(origin: .zero, size: viewport), configuration: config)
+        webView.navigationDelegate = self
+        // 必须挂在窗口上才会真正绘制:放在屏幕外、全透明、不吃鼠标
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -30000, y: -30000), size: viewport),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.contentView = webView
+        window.orderFrontRegardless()
+        self.webView = webView
+        self.window = window
+        return webView
+    }
+
+    private func finish(image: NSImage?, title: String?) {
+        timeout?.cancel()
+        timeout = nil
+        guard let pending else { return }
+        self.pending = nil
+        if let image { cache[pending.url] = (image, title, Date()) }
+        webView?.stopLoading()
+        pending.completion(image, title)
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MainActor.assumeIsolated {
+            guard pending != nil else { return }
+            // 前端框架 didFinish 后还要挂载一拍
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.pending != nil, let webView = self.webView else { return }
+                let config = WKSnapshotConfiguration()
+                config.snapshotWidth = NSNumber(value: Double(self.viewport.width / 2))
+                webView.takeSnapshot(with: config) { image, _ in
+                    MainActor.assumeIsolated { self.finish(image: image, title: webView.title) }
+                }
+            }
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated { finish(image: nil, title: nil) }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated { finish(image: nil, title: nil) }
     }
 }
