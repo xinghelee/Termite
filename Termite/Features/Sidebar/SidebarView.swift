@@ -429,13 +429,45 @@ private struct ProjectListPage: View {
 @MainActor
 enum SidebarActions {
     /// 添加项目后立即切到它的工作目录:最后一个成为当前标签
+    ///
+    /// 重复添加已有项目时不能只是静默跳过:它可能属于别的工作区,当前侧边栏与标签栏
+    /// 都会把它藏起来,看上去就是「加了就消失」。所以先切到它所在的工作区,
+    /// 若别的窗口已经开着它,直接把那个窗口带到前台
     static func addAndOpen(_ paths: [String], in manager: SessionManager) {
+        var lastExisting: String?
         for path in paths {
-            ProjectStore.shared.add(path: path)
+            let standardized = (path as NSString).standardizingPath
+            lastExisting = ProjectStore.shared.add(path: standardized) ? nil : standardized
         }
-        if let last = paths.last {
-            manager.openProject(path: (last as NSString).standardizingPath)
+        guard let last = paths.last.map({ ($0 as NSString).standardizingPath }) else { return }
+        guard let existing = lastExisting, existing == last else {
+            manager.openProject(path: last)
+            return
         }
+        reveal(existingProject: existing, from: manager)
+    }
+
+    /// 定位已有项目:切到它的工作区 → 已在某窗口打开就跳过去,否则在当前窗口打开
+    static func reveal(existingProject path: String, from manager: SessionManager) {
+        if let project = ProjectStore.shared.projects.first(where: { $0.path == path }),
+           let space = SpaceStore.shared.effectiveSpaceID(of: project),
+           space != SpaceStore.shared.selected?.id {
+            SpaceStore.shared.select(space)
+        }
+        let registry = SessionManagerRegistry.shared
+        let owner = manager.tabs.contains(where: { manager.projectGroup(of: $0) == path })
+            ? manager
+            : registry.managers.first { m in m.tabs.contains { m.projectGroup(of: $0) == path } }
+        guard let owner, owner !== manager, let window = registry.window(of: owner) else {
+            manager.openProject(path: path)
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        if let tab = owner.tabs.first(where: { owner.projectGroup(of: $0) == path }) {
+            if tab.projectPath == nil { tab.projectPath = path }
+        }
+        owner.openProject(path: path)
     }
 }
 

@@ -28,9 +28,11 @@ final class ProjectStore {
         load()
     }
 
-    func add(path: String) {
+    /// 返回 false 表示该路径早已是项目(不重复添加)
+    @discardableResult
+    func add(path: String) -> Bool {
         let standardized = (path as NSString).standardizingPath
-        guard !projects.contains(where: { $0.path == standardized }) else { return }
+        guard !projects.contains(where: { $0.path == standardized }) else { return false }
         // 新项目归入当前工作区(严格归属制,没有工作区时为 nil)
         projects.append(Project(
             name: (standardized as NSString).lastPathComponent,
@@ -38,6 +40,7 @@ final class ProjectStore {
             spaceID: SpaceStore.shared.selected?.id
         ))
         save()
+        return true
     }
 
     func remove(_ project: Project) {
