@@ -274,8 +274,12 @@ struct CommandPaletteView: View {
     }
 
     /// 插入当前终端但不回车:shell 提示符下先 ^U 清掉半截输入;前台是 TUI 时按粘贴贴进去
-    private func insertGenerated(_ command: String) {
+    private func insertGenerated(_ raw: String) {
         guard let session = sessionManager.selected else { return }
+        // 模型回复是不可信文本:\r 会直接回车执行、ESC 能注入终端序列,先剥掉
+        let command = TermiteTerminalView.strippingControlCharacters(raw)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty else { return }
         if session.runningCommand {
             AgentHandoff.paste(command, into: session)
         } else if command.contains("\n") {

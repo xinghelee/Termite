@@ -232,6 +232,12 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var siLower = 0
     @ObservationIgnored private var siUpper = 0
     @ObservationIgnored private var osc133 = OSC133Scanner()
+    /// 收到过 shell 集成的提示符标记:说明前台是我们注入过集成脚本的 shell,
+    /// 它在提示符处开的括号粘贴是真的(不是某段输出伪造的模式开关)
+    @ObservationIgnored private(set) var shellIntegrationSeen = false
+
+    /// 此刻是否停在受集成管理的 shell 提示符上(没有前台程序)
+    var isAtIntegratedPrompt: Bool { shellIntegrationSeen && !runningCommand }
     @ObservationIgnored private var synchronizedOutputScanner = SynchronizedOutputScanner()
     @ObservationIgnored private var inputModes = InputModeTracker()
     @ObservationIgnored private var inlineTUIActive = false
@@ -875,6 +881,7 @@ final class TerminalSession: Identifiable {
     private func handle(_ event: OSC133Scanner.Event) {
         switch event {
         case .promptStart:
+            shellIntegrationSeen = true
             inlineTUIActive = false
             runningCommand = false
             runningProgram = nil

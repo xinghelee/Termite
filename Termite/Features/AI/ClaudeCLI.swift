@@ -59,22 +59,26 @@ enum ClaudeCLI {
             Reply with only the command itself: no explanation, no markdown, no code fences.
             Prefer standard macOS / BSD tools. If several steps are needed, join them with && on one line.
             """
+            // 只要一行文字,不需要任何工具或项目上下文:不在项目目录里跑(否则会加载仓库里的
+            // .claude 设置与 hooks——克隆来的仓库能借此执行代码),只读用户级设置,不连 MCP,不给工具
+            let locked = ["-p", prompt, "--tools", "", "--setting-sources", "user", "--strict-mcp-config"]
             // 先用最快的模型;老版本 CLI 不认 --model 别名时退回默认模型
             do {
-                return try run(path: path, arguments: ["-p", prompt, "--model", "haiku"], cwd: cwd)
+                return try run(path: path, arguments: locked + ["--model", "haiku"])
             } catch Failure.failed {
-                return try run(path: path, arguments: ["-p", prompt], cwd: cwd)
+                return try run(path: path, arguments: locked)
             }
         }.value
     }
 
-    private static func run(path: String, arguments: [String], cwd: String?) throws -> String {
+    private static func run(path: String, arguments: [String]) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
-        if let cwd, FileManager.default.fileExists(atPath: cwd) {
-            process.currentDirectoryURL = URL(fileURLWithPath: cwd)
-        }
+        // 空的临时目录:工作目录只以文字形式出现在提示词里
+        let neutral = FileManager.default.temporaryDirectory.appendingPathComponent("termite-claude-cli", isDirectory: true)
+        try? FileManager.default.createDirectory(at: neutral, withIntermediateDirectories: true)
+        process.currentDirectoryURL = neutral
         // 从 Claude 会话里启动的 Termite 会带着 CLAUDE_* 环境(见 ShellResolver):清掉,免得被当成子会话
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") }
         let extra = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]

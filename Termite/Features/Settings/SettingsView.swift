@@ -460,7 +460,7 @@ private struct BehaviorSettingsPage: View {
             SettingsGroup("预览") {
                 SettingsToggleRow(
                     title: "悬停预览本机网页",
-                    caption: "鼠标停在 http://localhost:3000 这类链接上时显示页面缩略图",
+                    caption: "鼠标停在 http://localhost:3000 这类链接上时显示该站点首页的缩略图(不会请求链接里的具体路径)",
                     isOn: $localURLPreview
                 )
             }

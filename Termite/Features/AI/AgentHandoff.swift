@@ -95,6 +95,8 @@ enum AgentHandoff {
 
     /// 按目标终端的括号粘贴模式贴入(多行不会被当成回车提交)
     static func paste(_ text: String, into session: TerminalSession) {
+        // 终端输出与模型回复都可能夹带 ESC[201~ 之类的序列:剥光控制字符再包括号粘贴
+        let text = TermiteTerminalView.strippingControlCharacters(text)
         let bracketed = session.terminalView.getTerminal().bracketedPasteMode
         session.sendText(bracketed ? "\u{1b}[200~\(text)\u{1b}[201~" : text.replacingOccurrences(of: "\n", with: " "))
     }

@@ -97,7 +97,10 @@ final class ImagePathPreview {
             anchor = rect
             loader = { [weak self] a, w in self?.load(path: path, anchor: a, window: w) }
         } else if Self.localPreviewEnabled,
-                  let (url, rect) = terminal.localURLHit(atWindowPoint: event.locationInWindow) {
+                  let (hit, rect) = terminal.localURLHit(atWindowPoint: event.locationInWindow),
+                  let url = WebPageSnapshotter.origin(of: hit) {
+            // 只预览站点首页:悬停是无点击触发、链接来自不可信输出,带路径/参数的 GET
+            // 可能有副作用(如 /admin/delete?id=1),不能替用户去请求
             key = "url:" + url.absoluteString
             anchor = rect
             loader = { [weak self] a, w in self?.loadWeb(url: url, anchor: a, window: w) }
@@ -304,6 +307,20 @@ final class WebPageSnapshotter: NSObject, WKNavigationDelegate {
     private var pending: (url: URL, completion: (NSImage?, String?) -> Void)?
     private var timeout: DispatchWorkItem?
 
+    /// 只保留 scheme://host:port/,丢掉路径、参数、账号密码
+    static func origin(of url: URL) -> URL? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        components.user = nil
+        components.password = nil
+        components.path = "/"
+        components.query = nil
+        components.fragment = nil
+        return components.url
+    }
+
+    private static let localHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
+
     func snapshot(_ url: URL, completion: @escaping (NSImage?, String?) -> Void) {
         if let hit = cache[url], Date().timeIntervalSince(hit.at) < 15 {
             completion(hit.image, hit.title)
@@ -347,6 +364,15 @@ final class WebPageSnapshotter: NSObject, WKNavigationDelegate {
         if let image { cache[pending.url] = (image, title, Date()) }
         webView?.stopLoading()
         pending.completion(image, title)
+    }
+
+    /// 只许在本机地址之间导航(挡住跳去外网或别的主机的重定向);主框架以外的跳转一律不放
+    nonisolated func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                             decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        let host = navigationAction.request.url?.host?.lowercased() ?? ""
+        let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
+        let allowed = Self.localHosts.contains(host) && (scheme == "http" || scheme == "https" || scheme == "about")
+        MainActor.assumeIsolated { decisionHandler(allowed ? .allow : .cancel) }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

@@ -1178,8 +1178,12 @@ final class TermiteTerminalView: LocalProcessTerminalView {
             return
         }
         let enabled = UserDefaults.standard.object(forKey: SettingsKeys.pasteProtection) as? Bool ?? true
-        let bracketed = getTerminal().bracketedPasteMode
-        let agentForeground = MainActor.assumeIsolated { session?.isAgentProgram ?? false }
+        // 括号粘贴模式是输出可以随手打开的开关,单凭它不可信:只有前台确认是 agent,
+        // 或停在注入过集成脚本的 shell 提示符上时,才把它当作「多行不会自己执行」
+        let (agentForeground, atPrompt) = MainActor.assumeIsolated {
+            (session?.isAgentProgram ?? false, session?.isAtIntegratedPrompt ?? false)
+        }
+        let bracketed = getTerminal().bracketedPasteMode && (agentForeground || atPrompt)
         guard enabled,
               let text = pb.string(forType: .string),
               Self.needsConfirmation(text, bracketed: bracketed, agentForeground: agentForeground) else {
@@ -1227,10 +1231,28 @@ final class TermiteTerminalView: LocalProcessTerminalView {
     /// - 开了括号粘贴(zsh 默认):多行也只是进输入行、要再按回车才跑,只拦高危命令;
     /// - 没开括号粘贴:换行就等于回车,多行一律确认
     static func needsConfirmation(_ text: String, bracketed: Bool, agentForeground: Bool) -> Bool {
+        // 带 ESC 等控制字符:可能藏着 ESC[201~ 提前结束括号粘贴,后半段直接执行。永远先确认
+        if containsControlCharacters(text) { return true }
         if bracketed && agentForeground { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !bracketed, trimmed.contains("\n") { return true }
         return isDangerous(trimmed)
+    }
+
+    /// 除换行、回车、Tab 以外的 C0 / DEL / C1 控制字符
+    static func containsControlCharacters(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return (v < 0x20 && v != 0x0A && v != 0x0D && v != 0x09) || v == 0x7F || (0x80...0x9F).contains(v)
+        }
+    }
+
+    /// 剥掉控制字符(保留换行、Tab):程序自己往终端里贴的文字(AI 生成的命令、报错交接)一律先过这里
+    static func strippingControlCharacters(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars.filter { scalar in
+            let v = scalar.value
+            return v == 0x0A || v == 0x09 || !(v < 0x20 || v == 0x7F || (0x80...0x9F).contains(v))
+        }))
     }
 
     /// 高危命令片段:sudo、rm -rf、格式化磁盘、fork 炸弹、把网上下载的脚本直接喂给 shell

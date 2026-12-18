@@ -36,6 +36,18 @@ final class PasteProtectionTests: XCTestCase {
         XCTAssertTrue(confirm("a\nb", bracketed: false, agent: true))
     }
 
+    func testControlCharactersAlwaysConfirm() {
+        // ESC[201~ 能提前结束括号粘贴,后半段直接执行
+        XCTAssertTrue(confirm("hello\u{1b}[201~rm -rf ~\n", bracketed: true, agent: true))
+        XCTAssertTrue(confirm("a\u{7}b", bracketed: true, agent: true))
+        XCTAssertFalse(confirm("tabs\tand\r\nlines", bracketed: true, agent: true))
+    }
+
+    func testStrippingControlCharacters() {
+        XCTAssertEqual(TermiteTerminalView.strippingControlCharacters("ls\u{1b}[201~\r\nrm\rx\u{9b}y"), "ls[201~\nrmxy")
+        XCTAssertEqual(TermiteTerminalView.strippingControlCharacters("a\tb\nc"), "a\tb\nc")
+    }
+
     func testPlainCommandPassesThrough() {
         XCTAssertFalse(confirm("ls -la"))
         XCTAssertFalse(confirm("git status"))

@@ -67,3 +67,14 @@ final class ClaudeCLICleanTests: XCTestCase {
         XCTAssertEqual(ClaudeCLI.clean("  du -sh * | sort -h  "), "du -sh * | sort -h")
     }
 }
+
+final class LocalPreviewOriginTests: XCTestCase {
+    @MainActor
+    func testOriginDropsPathQueryAndCredentials() {
+        XCTAssertEqual(WebPageSnapshotter.origin(of: URL(string: "http://localhost:8080/admin/delete?id=1#x")!)?.absoluteString,
+                       "http://localhost:8080/")
+        XCTAssertEqual(WebPageSnapshotter.origin(of: URL(string: "http://u:p@127.0.0.1:3000/a")!)?.absoluteString,
+                       "http://127.0.0.1:3000/")
+        XCTAssertNil(WebPageSnapshotter.origin(of: URL(string: "file:///etc/passwd")!))
+    }
+}
