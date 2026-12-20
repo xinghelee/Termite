@@ -5,6 +5,10 @@ enum SettingsKeys {
     static let terminalFontSize = "terminal.fontSize"
     /// 等宽字体名(空 = 系统等宽 SF Mono)
     static let terminalFontFamily = "terminal.fontFamily"
+    /// 终端字重:regular / bold(浅色主题下常规字重显细,Rex 等终端常用粗体当正文)
+    static let terminalFontWeight = "terminal.fontWeight"
+    /// 行高倍数(乘在字体自身行高上;1 = 字体原生行高)
+    static let terminalLineSpacing = "terminal.lineSpacing"
     static let terminalTheme = "terminal.theme"
     static let cursorShape = "terminal.cursorShape"
     static let cursorBlink = "terminal.cursorBlink"

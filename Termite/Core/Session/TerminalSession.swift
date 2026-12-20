@@ -308,6 +308,7 @@ final class TerminalSession: Identifiable {
     private static func makeConfiguredView() -> TermiteTerminalView {
         let view = TermiteTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         view.font = FontPrefs.font()
+        view.lineSpacing = FontPrefs.lineSpacing
         view.optionAsMetaKey = UserDefaults.standard.object(forKey: SettingsKeys.optionAsMeta) as? Bool ?? true
         view.allowMouseReporting = UserDefaults.standard.object(forKey: SettingsKeys.mouseReporting) as? Bool ?? true
         let scrollback = UserDefaults.standard.object(forKey: SettingsKeys.scrollbackLines) as? Int ?? 10_000

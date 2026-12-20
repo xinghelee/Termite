@@ -185,6 +185,8 @@ private struct SettingsSidebarItem: View {
 private struct TerminalSettingsPage: View {
     @AppStorage(SettingsKeys.terminalFontSize) private var fontSize: Double = 13
     @AppStorage(SettingsKeys.terminalFontFamily) private var fontFamily = ""
+    @AppStorage(SettingsKeys.terminalFontWeight) private var fontWeight = FontPrefs.weightRegular
+    @AppStorage(SettingsKeys.terminalLineSpacing) private var lineSpacing: Double = 1
     @AppStorage(SettingsKeys.cursorShape) private var cursorShape = CursorPrefs.shapeBlock
     @AppStorage(SettingsKeys.cursorBlink) private var cursorBlink = true
     @AppStorage(SettingsKeys.optionAsMeta) private var optionAsMeta = true
@@ -207,6 +209,12 @@ private struct TerminalSettingsPage: View {
                     .labelsHidden()
                     .frame(maxWidth: 220)
                 }
+                SettingsRow(title: "字重", caption: "浅色主题下常规字重偏细,可改用粗体") {
+                    SettingsSegmented(selection: $fontWeight, options: [
+                        .init(FontPrefs.weightRegular, "常规"),
+                        .init(FontPrefs.weightBold, "粗体"),
+                    ])
+                }
                 SettingsRow(title: "字号") {
                     HStack(spacing: 12) {
                         Slider(value: $fontSize, in: 10...22, step: 1)
@@ -217,9 +225,21 @@ private struct TerminalSettingsPage: View {
                             .frame(width: 42, alignment: .trailing)
                     }
                 }
+                SettingsRow(title: "行高") {
+                    HStack(spacing: 12) {
+                        Slider(value: $lineSpacing, in: 0.8...1.4, step: 0.02)
+                            .frame(width: 180)
+                        Text(verbatim: String(format: "%.2f×", lineSpacing))
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 42, alignment: .trailing)
+                    }
+                }
             }
             .onChange(of: fontFamily) { _, _ in FontPrefs.applyToAllSessions() }
             .onChange(of: fontSize) { _, _ in FontPrefs.applyToAllSessions() }
+            .onChange(of: fontWeight) { _, _ in FontPrefs.applyToAllSessions() }
+            .onChange(of: lineSpacing) { _, _ in FontPrefs.applyToAllSessions() }
 
             SettingsGroup("光标") {
                 SettingsRow(title: "样式") {

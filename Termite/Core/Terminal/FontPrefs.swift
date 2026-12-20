@@ -24,18 +24,37 @@ enum FontPrefs {
     /// 内置图标回退字体的 PostScript 名(只含 Nerd Font 图标,不做正文字体)
     private static let symbolsFontName = "SymbolsNF"
 
+    static let weightRegular = "regular"
+    static let weightBold = "bold"
+
+    static var lineSpacing: CGFloat {
+        let value = UserDefaults.standard.object(forKey: SettingsKeys.terminalLineSpacing) as? Double ?? 1
+        return CGFloat(min(max(value, 0.8), 1.4))
+    }
+
+    static var isBoldWeight: Bool {
+        UserDefaults.standard.string(forKey: SettingsKeys.terminalFontWeight) == weightBold
+    }
+
     static func font() -> NSFont {
         let size = CGFloat(UserDefaults.standard.object(forKey: SettingsKeys.terminalFontSize) as? Double ?? 13)
         if let family = UserDefaults.standard.string(forKey: SettingsKeys.terminalFontFamily),
            !family.isEmpty,
            let custom = NSFont(name: family, size: size) {
-            return withSymbolsFallback(custom)
+            return withSymbolsFallback(applyingWeight(custom, family: family, size: size))
         }
         if let bundled = NSFont(name: bundledFamily, size: size) {
-            return withSymbolsFallback(bundled)
+            return withSymbolsFallback(applyingWeight(bundled, family: bundledFamily, size: size))
         }
         // 内置字体加载失败的兜底:回到旧版行为(系统等宽,无图标)
         return .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// 粗体字重:按家族取真粗体字面(不是合成加粗);家族没有粗体就保持原样。
+    /// 正文换成粗体后,CoreText 回退到苹方等中文字体时也会挑对应的粗字重,中英一致
+    private static func applyingWeight(_ font: NSFont, family: String, size: CGFloat) -> NSFont {
+        guard isBoldWeight else { return font }
+        return NSFontManager.shared.font(withFamily: family, traits: .boldFontMask, weight: 9, size: size) ?? font
     }
 
     /// 把图标字体挂进正文字体的 CoreText 级联表。SwiftTerm 两条渲染路径(CG/Metal)
@@ -70,8 +89,12 @@ enum FontPrefs {
     @MainActor
     static func applyToAllSessions() {
         let resolved = font()
+        let spacing = lineSpacing
         for session in SessionManagerRegistry.shared.allSessions {
             session.terminalView.font = resolved
+            if session.terminalView.lineSpacing != spacing {
+                session.terminalView.lineSpacing = spacing
+            }
         }
         QuickTerminalController.shared.applyFont()
     }

@@ -488,6 +488,9 @@ final class QuickTerminalController: NSObject, NSWindowDelegate {
 
     func applyFont() {
         session?.terminalView.font = FontPrefs.font()
+        if let view = session?.terminalView, view.lineSpacing != FontPrefs.lineSpacing {
+            view.lineSpacing = FontPrefs.lineSpacing
+        }
     }
 }
 
