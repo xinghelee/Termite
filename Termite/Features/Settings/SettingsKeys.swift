@@ -47,6 +47,16 @@ enum SettingsKeys {
     static let quickTerminal = "app.quickTerminal"
     /// 下拉终端热键选择(QuickTerminalHotkey.rawValue)
     static let quickTerminalHotkey = "app.quickTerminalHotkey"
+    /// 下拉终端尺寸样式(QuickTerminalPosition.rawValue)
+    static let quickTerminalPosition = "app.quickTerminalPosition"
+    /// 下拉终端失去焦点时自动收起
+    static let quickTerminalAutoHide = "app.quickTerminalAutoHide"
+    /// 下拉终端半透明背景(毛玻璃 + 主题底色按不透明度铺一层)
+    static let quickTerminalTranslucent = "app.quickTerminalTranslucent"
+    /// 下拉终端背景不透明度(0.4…1)
+    static let quickTerminalOpacity = "app.quickTerminalOpacity"
+    /// 下拉终端用户拖出的尺寸(占屏幕可用区比例),按样式分键:前缀 + rawValue
+    static let quickTerminalSizePrefix = "app.quickTerminalSize."
     /// diff 视图自动换行(关闭则横向滚动看原始排版)
     static let diffWrapLines = "diff.wrapLines"
     /// 鼠标事件上报给终端程序(vim/htop 等;按住 ⌥ 可临时用本地选择)

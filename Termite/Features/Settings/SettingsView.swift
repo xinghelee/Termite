@@ -504,6 +504,10 @@ private struct GeneralSettingsPage: View {
     @AppStorage(SettingsKeys.autoCheckUpdates) private var autoCheckUpdates = true
     @AppStorage(SettingsKeys.quickTerminal) private var quickTerminalEnabled = true
     @AppStorage(SettingsKeys.quickTerminalHotkey) private var quickTerminalHotkey = QuickTerminalHotkey.ctrlOptCmdSpace.rawValue
+    @AppStorage(SettingsKeys.quickTerminalPosition) private var quickTerminalPosition = QuickTerminalPosition.top.rawValue
+    @AppStorage(SettingsKeys.quickTerminalAutoHide) private var quickTerminalAutoHide = true
+    @AppStorage(SettingsKeys.quickTerminalTranslucent) private var quickTerminalTranslucent = true
+    @AppStorage(SettingsKeys.quickTerminalOpacity) private var quickTerminalOpacity = QuickTerminalController.defaultOpacity
     @State private var cliMessage: String?
 
     var body: some View {
@@ -539,10 +543,42 @@ private struct GeneralSettingsPage: View {
                             QuickTerminalController.shared.reregisterHotKey()
                         }
                     }
+                    SettingsRow(title: "尺寸", caption: "顶部居中与通栏可拖边缘调大小,会记住") {
+                        Picker("", selection: $quickTerminalPosition) {
+                            ForEach(QuickTerminalPosition.allCases) { position in
+                                Text(position.label).tag(position.rawValue)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: 160)
+                        .onChange(of: quickTerminalPosition) { _, _ in
+                            QuickTerminalController.shared.applyPosition()
+                        }
+                    }
+                    SettingsToggleRow(title: "失去焦点时自动收起", isOn: $quickTerminalAutoHide)
+                    SettingsToggleRow(title: "半透明背景", isOn: $quickTerminalTranslucent)
+                        .onChange(of: quickTerminalTranslucent) { _, _ in
+                            QuickTerminalController.shared.applyTranslucency()
+                        }
+                    if quickTerminalTranslucent {
+                        SettingsRow(title: "不透明度") {
+                            HStack(spacing: 12) {
+                                Slider(value: $quickTerminalOpacity, in: 0.2...1, step: 0.02)
+                                    .frame(width: 180)
+                                    .onChange(of: quickTerminalOpacity) { _, _ in
+                                        QuickTerminalController.shared.applyTranslucency()
+                                    }
+                                Text(verbatim: "\(Int((quickTerminalOpacity * 100).rounded()))%")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 42, alignment: .trailing)
+                            }
+                        }
+                    }
                 }
             }
             if quickTerminalEnabled {
-                SettingsFootnote("⌥Space 易与 Raycast / 输入法切换冲突,默认使用 ⌃⌥⌘Space。")
+                SettingsFootnote("⌥Space 易与 Raycast / 输入法切换冲突,默认使用 ⌃⌥⌘Space。在鼠标所在的屏幕弹出。")
             }
 
             SettingsGroup("命令行工具") {

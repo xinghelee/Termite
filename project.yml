@@ -12,9 +12,11 @@ fileGroups:
 
 packages:
   SwiftTerm:
-    # 1.12+ 引入 Metal GPU 渲染后端;1.14+ 内置 scrollback 搜索(高亮/正则)
-    url: https://github.com/migueldeicaza/SwiftTerm.git
-    from: 1.14.0
+    # 1.12+ 引入 Metal GPU 渲染后端;1.14+ 内置 scrollback 搜索(高亮/正则)。
+    # 用自家 fork 的 termite 分支(基于上游 1.14.0):补了「默认背景半透明」支持
+    # (下拉终端半透明背景要用)。升级上游 = 在 fork 里合并上游再推 termite 分支
+    url: https://github.com/xinghelee/SwiftTerm.git
+    branch: termite
   SandboxServer:
     url: https://github.com/xinghelee/SandboxServer.git
     exactVersion: 0.1.0

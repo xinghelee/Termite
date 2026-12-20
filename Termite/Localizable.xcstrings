@@ -549,12 +549,92 @@
         }
       }
     },
-    "⌥Space 易与 Raycast / 输入法切换冲突,默认使用 ⌃⌥⌘Space。": {
+    "⌥Space 易与 Raycast / 输入法切换冲突,默认使用 ⌃⌥⌘Space。在鼠标所在的屏幕弹出。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "⌥Space often clashes with Raycast or input-source switching, so ⌃⌥⌘Space is the default."
+            "value": "⌥Space often clashes with Raycast or input-source switching, so ⌃⌥⌘Space is the default. Opens on the screen under the mouse."
+          }
+        }
+      }
+    },
+    "尺寸": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size"
+          }
+        }
+      }
+    },
+    "顶部居中与通栏可拖边缘调大小,会记住": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the edges to resize Top and Top bar; the size is remembered"
+          }
+        }
+      }
+    },
+    "顶部居中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top, centered"
+          }
+        }
+      }
+    },
+    "顶部通栏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Top bar"
+          }
+        }
+      }
+    },
+    "全屏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full screen"
+          }
+        }
+      }
+    },
+    "失去焦点时自动收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide when it loses focus"
+          }
+        }
+      }
+    },
+    "半透明背景": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translucent background"
+          }
+        }
+      }
+    },
+    "不透明度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacity"
           }
         }
       }

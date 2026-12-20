@@ -1077,7 +1077,8 @@ final class TermiteTerminalView: LocalProcessTerminalView {
             imeCursorCover.removeFromSuperview()
             return
         }
-        imeCursorCover.layer?.backgroundColor = nativeBackgroundColor.cgColor
+        // 半透明背景(下拉终端)时底色 alpha 为 0,遮罩必须不透明才挡得住光标
+        imeCursorCover.layer?.backgroundColor = nativeBackgroundColor.withAlphaComponent(1).cgColor
         imeCursorCover.frame = caretFrame
         // 压在拼音浮层之下、其余一切(MTKView/CaretView/CG 内容)之上
         if let overlay = subviews.first(where: { $0 is NSTextField }) {
